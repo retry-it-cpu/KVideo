@@ -1,5 +1,13 @@
 export function getSourceName(sourceId: string): string {
   const sourceNames: Record<string, string> = {
+    'lzi': '量子资源',
+    'ffzy': '非凡资源',
+    'bfzy': '暴风资源',
+    'jyzy': '金鹰资源',
+    'yzzy': '优质资源',
+    '360zy': '360资源',
+    'bdzy': '百度云资源',
+    'uku': 'U酷资源',
     'zuida': '最大资源',
     'wujin': '无尽资源',
     'tianya': '天涯资源',
@@ -43,11 +51,11 @@ export function getSourceName(sourceId: string): string {
 }
 
 export const SOURCE_IDS = [
-  'zuida', 'wujin', 'tianya', 'baofeng', 'jisu', 'baiduyun',
-  'ruyi', 'wolong', 'dytt', 'modu', 'wangwang', 'hongniu',
-  'guangsu', 'jiangyu', 'sanliuling', 'haihua', 'wujin2', 'tianyazy',
-  'guangsu2', 'youku', 'yilingba', 'huya', 'xinlang', 'ikun',
-  'lezi', 'xinlang2', 'yilingba2', 'baofeng2', 'wolong2', 'lezi2',
-  'feifan', 'aidan', 'feifanapi', 'feifancj', 'feifancj2', 'feifan1',
-  'moduzy', 'leba'
+  'lzi', 'dytt', 'ruyi', 'ffzy', 'wujin', 'jyzy', 'yzzy', '360zy', 'bdzy',
+  'bfzy', 'modu', 'jisu', 'guangsu', 'ikun', 'zuida', 'uku', 'huya', 'hongniu',
+  'tianya', 'baofeng', 'baiduyun', 'wolong', 'wangwang', 'jiangyu',
+  'sanliuling', 'haihua', 'wujin2', 'tianyazy', 'guangsu2', 'youku',
+  'yilingba', 'xinlang', 'lezi', 'xinlang2', 'yilingba2', 'baofeng2',
+  'wolong2', 'lezi2', 'feifan', 'aidan', 'feifanapi', 'feifancj',
+  'feifancj2', 'feifan1', 'moduzy', 'leba'
 ];

@@ -1,6 +1,7 @@
 import React from 'react';
 import { DesktopOverlay } from './DesktopOverlay';
 import { useDesktopPlayerState } from '../hooks/useDesktopPlayerState';
+import type { HlsQualityLevel } from '../hooks/useHlsPlayer';
 
 interface DesktopOverlayWrapperProps {
     data: ReturnType<typeof useDesktopPlayerState>['data'];
@@ -30,6 +31,9 @@ interface DesktopOverlayWrapperProps {
     onSpeedMenuMouseLeave: () => void;
     webFullscreenSize: 'full' | 'large' | 'focused';
     onCycleWebFullscreenSize: () => void;
+    qualityLevels?: HlsQualityLevel[];
+    currentQualityLevel?: number;
+    onQualityLevelChange?: (level: number) => void;
     containerRef: React.RefObject<HTMLDivElement | null>;
 }
 
@@ -60,6 +64,9 @@ export function DesktopOverlayWrapper({
     onSpeedMenuMouseLeave,
     webFullscreenSize,
     onCycleWebFullscreenSize,
+    qualityLevels,
+    currentQualityLevel,
+    onQualityLevelChange,
     containerRef,
 }: DesktopOverlayWrapperProps) {
     const {
@@ -111,6 +118,9 @@ export function DesktopOverlayWrapper({
             onSpeedMenuMouseLeave={onSpeedMenuMouseLeave}
             webFullscreenSize={webFullscreenSize}
             onCycleWebFullscreenSize={onCycleWebFullscreenSize}
+            qualityLevels={qualityLevels}
+            currentQualityLevel={currentQualityLevel}
+            onQualityLevelChange={onQualityLevelChange}
             containerRef={containerRef}
             isRotated={isRotated}
         />

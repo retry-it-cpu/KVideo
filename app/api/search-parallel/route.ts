@@ -8,7 +8,7 @@
 import { NextRequest } from 'next/server';
 import { searchVideos } from '@/lib/api/client';
 import { getSourceName } from '@/lib/utils/source-names';
-import { traditionalToSimplified } from '@/lib/utils/chinese-convert';
+import { resolveSearchQueries } from '@/lib/utils/chinese-convert';
 
 export const runtime = 'edge';
 
@@ -43,7 +43,9 @@ export async function POST(request: NextRequest) {
           return;
         }
 
-        const normalizedQuery = traditionalToSimplified(query.trim());
+        const queryVariants = resolveSearchQueries(query.trim());
+        const normalizedQuery = queryVariants[0] || query.trim();
+        const fallbackQuery = queryVariants.length > 1 ? queryVariants[1] : null;
         const sources = Array.isArray(sourceConfigs) && sourceConfigs.length > 0
           ? sourceConfigs
           : [];
@@ -76,13 +78,25 @@ export async function POST(request: NextRequest) {
           signal.addEventListener('abort', onRequestAbort, { once: true });
 
           try {
-            const result = await searchVideos(
-              normalizedQuery, [source], 1, sourceController.signal
+            let activeQuery = normalizedQuery;
+            let result = await searchVideos(
+              activeQuery, [source], 1, sourceController.signal
             );
+            let videos = result[0]?.results || [];
+            let pagecount = result[0]?.pagecount ?? 1;
+
+            // If an alias query yielded no results, retry with the direct T2S query
+            if (videos.length === 0 && fallbackQuery && !signal.aborted) {
+              activeQuery = fallbackQuery;
+              result = await searchVideos(
+                activeQuery, [source], 1, sourceController.signal
+              );
+              videos = result[0]?.results || [];
+              pagecount = result[0]?.pagecount ?? 1;
+            }
+
             const endTime = performance.now();
             const latency = Math.round(endTime - startTime);
-            const videos = result[0]?.results || [];
-            const pagecount = result[0]?.pagecount ?? 1;
 
             completedSources++;
             totalVideosFound += videos.length;
@@ -121,7 +135,7 @@ export async function POST(request: NextRequest) {
 
                 try {
                   const pageResult = await searchVideos(
-                    normalizedQuery, [source], pg, sourceController.signal
+                    activeQuery, [source], pg, sourceController.signal
                   );
                   const pageVideos = pageResult[0]?.results || [];
                   totalVideosFound += pageVideos.length;

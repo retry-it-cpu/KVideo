@@ -9,6 +9,7 @@ import {
     scoreBlock,
     shouldFilterBlock,
     findDuplicateSignatureBlockIndices,
+    isAdInjectionComment,
 } from './m3u8-ad-detector';
 
 const INTERSTITIAL_DATERANGE_MARKERS = [
@@ -114,14 +115,12 @@ export function filterM3u8Ad(
 
     // 2. Global Scan: Check if any ad keywords exist in the content
     const hasKeywordMatchInPlaylist = hasKeywordMatch(content, normalizedKeywords);
-    const hasCueTag = content.includes('#EXT-X-CUE-OUT') || content.includes('#EXT-X-CUE-IN');
 
-    // 3. Heuristic Analysis: If no explicit ad signals, use block-based detection
+    // 3. Heuristic Analysis: Run block-based detection on non-CUE blocks
     const lines = content.split(/\r?\n/);
     const adLineIndices = new Set<number>();
 
-    if (!hasCueTag && (mode === 'heuristic' || mode === 'aggressive')) {
-        // No obvious ad signals - run heuristic analysis
+    if (mode === 'heuristic' || mode === 'aggressive') {
         const blocks = parseBlocks(lines);
         if (blocks.length > 0) {
             const mainPattern = learnMainPattern(blocks);
@@ -129,16 +128,35 @@ export function filterM3u8Ad(
 
             for (let blockIdx = 0; blockIdx < blocks.length; blockIdx++) {
                 const block = blocks[blockIdx];
+                // CUE-tagged blocks are handled by the CUE-OUT/CUE-IN state machine below
+                if (block.hasCueTag) continue;
+
                 const isDuplicate = duplicateIndices.has(blockIdx);
                 // Pass all keywords (including custom ones) to heuristic scorer
                 const score = scoreBlock(block, mainPattern, normalizedKeywords, isDuplicate);
                 const threshold = mode === 'aggressive' ? 3.0 : 5.0;
 
                 if (shouldFilterBlock(score, threshold)) {
-                    // Mark all lines in this block for removal
-                    for (const segment of block.segments) {
-                        adLineIndices.add(segment.lineIndex);
-                        adLineIndices.add(segment.lineIndex - 1); // EXTINF line
+                    // Mark the entire ad block for removal (including block-local #EXT-X-KEY:METHOD=NONE,
+                    // #EXT-X-BYTERANGE, #EXTINF, segment URLs), while preserving global playlist headers
+                    // if this happens to be block 0.
+                    const firstRemovableLine = blockIdx === 0
+                        ? Math.max(block.startLineIndex, (block.segments[0]?.lineIndex ?? 1) - 1)
+                        : block.startLineIndex;
+
+                    for (let lineIdx = firstRemovableLine; lineIdx <= block.endLineIndex; lineIdx++) {
+                        const trimmed = lines[lineIdx]?.trim() || '';
+                        if (trimmed === '#EXT-X-ENDLIST') continue;
+                        adLineIndices.add(lineIdx);
+                    }
+
+                    // Also strip a preceding DISCONTINUITY tag belonging to this ad block
+                    if (block.startLineIndex > 0 && lines[block.startLineIndex - 1]?.trim() === '#EXT-X-DISCONTINUITY') {
+                        adLineIndices.add(block.startLineIndex - 1);
+                    }
+                    // And strip a trailing DISCONTINUITY tag right after this ad block so main stream stays continuous
+                    if (block.endLineIndex + 1 < lines.length && lines[block.endLineIndex + 1]?.trim() === '#EXT-X-DISCONTINUITY') {
+                        adLineIndices.add(block.endLineIndex + 1);
                     }
                 } else if (block.segments.length > 0) {
                     // Segment-level detection:
@@ -173,8 +191,8 @@ export function filterM3u8Ad(
         const line = lines[i];
         const trimmedLine = line.trim();
 
-        // Skip lines marked by heuristic analysis
-        if (adLineIndices.has(i)) {
+        // Skip lines marked by heuristic analysis or explicit ad-injector comments
+        if (adLineIndices.has(i) || isAdInjectionComment(trimmedLine)) {
             continue;
         }
 

@@ -9,6 +9,10 @@ export interface Block {
     startLineIndex: number;
     endLineIndex: number;
     hasCueTag: boolean;
+    hasAdMarker?: boolean;
+    hasKeyMethodNone?: boolean;
+    hasEncryptionKey?: boolean;
+    keyLine?: string | null;
 }
 
 export interface MainPattern {
@@ -19,6 +23,8 @@ export interface MainPattern {
     origin: string;
     usesNtscLikeGrid: boolean;
     usesFilm24LikeGrid: boolean;
+    isEncrypted?: boolean;
+    mainKeyLine?: string | null;
 }
 
 export interface SegmentLocation {

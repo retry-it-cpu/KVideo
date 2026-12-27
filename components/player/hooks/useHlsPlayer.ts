@@ -1,8 +1,42 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import { usePlayerSettings } from './usePlayerSettings';
 import { filterM3u8Ad } from '@/lib/utils/m3u8-utils';
 import { useRuntimeFeatures } from '@/components/RuntimeFeaturesProvider';
+
+export interface HlsQualityLevel {
+    index: number;
+    label: string;
+    height: number;
+    width: number;
+    bitrate: number;
+}
+
+function formatQualityLevelLabel(width: number, height: number, bitrate: number, index: number): string {
+    const shortSide = Math.min(width || 0, height || 0) || height || 0;
+    if (shortSide >= 2160) return '4K';
+    if (shortSide >= 1440) return '2K';
+    if (shortSide >= 1080) return '1080P';
+    if (shortSide >= 720) return '720P';
+    if (shortSide >= 540) return '540P';
+    if (shortSide >= 480) return '480P';
+    if (shortSide > 0) return `${shortSide}P`;
+    if (bitrate > 0) return `${Math.round(bitrate / 1000)}kbps`;
+    return `线路 ${index + 1}`;
+}
+
+function pickBestLevelIndex(levels: Hls['levels'], candidateIndices: number[]): number {
+    return candidateIndices.reduce((bestIdx, currentIdx) => {
+        const best = levels[bestIdx];
+        const current = levels[currentIdx];
+        const bestPixels = (best?.width || 0) * (best?.height || 0);
+        const currentPixels = (current?.width || 0) * (current?.height || 0);
+        if (currentPixels !== bestPixels) {
+            return currentPixels > bestPixels ? currentIdx : bestIdx;
+        }
+        return (current?.bitrate || 0) > (best?.bitrate || 0) ? currentIdx : bestIdx;
+    }, candidateIndices[0]);
+}
 
 interface UseHlsPlayerProps {
     videoRef: React.RefObject<HTMLVideoElement | null>;
@@ -25,8 +59,19 @@ export function useHlsPlayer({
     const { adFilterMode, adKeywords } = usePlayerSettings(isPremium);
     const { mediaProxyEnabled } = useRuntimeFeatures();
     const isAdFilterEnabled = adFilterMode !== 'off';
+    const [qualityLevels, setQualityLevels] = useState<HlsQualityLevel[]>([]);
+    const [currentQualityLevel, setCurrentQualityLevel] = useState<number>(-1);
+
+    const setQualityLevel = useCallback((levelIndex: number) => {
+        const hls = hlsRef.current;
+        if (!hls) return;
+        hls.currentLevel = levelIndex;
+        setCurrentQualityLevel(levelIndex);
+    }, []);
 
     useEffect(() => {
+        setQualityLevels([]);
+        setCurrentQualityLevel(-1);
         const video = videoRef.current;
         if (!video || !src) return;
 
@@ -90,14 +135,15 @@ export function useHlsPlayer({
                     // Start with more buffer
                     startFragPrefetch: true,
 
-                    // ABR Settings
-                    abrEwmaDefaultEstimate: 500000,
+                    // ABR Settings - Prefer high definition from initial playback
+                    abrEwmaDefaultEstimate: 8000000,
                     abrEwmaFastLive: 3,
                     abrEwmaSlowLive: 9,
                     abrEwmaFastVoD: 3,
                     abrEwmaSlowVoD: 9,
-                    abrBandWidthFactor: 0.8,
-                    abrBandWidthUpFactor: 0.7,
+                    abrBandWidthFactor: 0.9,
+                    abrBandWidthUpFactor: 0.85,
+                    capLevelToPlayerSize: false,
 
                     // Loading Settings
                     fragLoadingMaxRetry: 6,
@@ -139,7 +185,7 @@ export function useHlsPlayer({
 
                 // Manifest Parsed Handler
                 hls.on(Hls.Events.MANIFEST_PARSED, () => {
-                    // Filter HEVC levels: prefer H.264 for compatibility
+                    // Filter HEVC levels & prefer the highest resolution/bitrate compatible stream
                     if (hls) {
                         const levels = hls.levels;
                         if (levels && levels.length > 0) {
@@ -153,16 +199,42 @@ export function useHlsPlayer({
                                     h264Indices.push(index);
                                 }
                             });
+
+                            const playableIndices = hasHEVC && h264Indices.length > 0
+                                ? h264Indices
+                                : levels.map((_, idx) => idx);
+
+                            const formattedLevels: HlsQualityLevel[] = playableIndices
+                                .map((index) => {
+                                    const level = levels[index];
+                                    return {
+                                        index,
+                                        width: level.width || 0,
+                                        height: level.height || 0,
+                                        bitrate: level.bitrate || 0,
+                                        label: formatQualityLevelLabel(level.width || 0, level.height || 0, level.bitrate || 0, index),
+                                    };
+                                })
+                                .sort((a, b) => (b.height - a.height) || (b.bitrate - a.bitrate));
+                            setQualityLevels(formattedLevels);
+
                             if (hasHEVC) {
                                 if (h264Indices.length > 0) {
-                                    // H.264 alternatives exist — lock to first H.264 level
-                                    console.info('[HLS] HEVC detected, using H.264 level for compatibility');
-                                    hls.currentLevel = h264Indices[0];
+                                    // H.264 alternatives exist — lock to the HIGHEST resolution H.264 level
+                                    const bestH264Index = pickBestLevelIndex(levels, h264Indices);
+                                    console.info('[HLS] HEVC detected, selecting highest H.264 level for compatibility');
+                                    hls.currentLevel = bestH264Index;
+                                    setCurrentQualityLevel(bestH264Index);
                                 } else {
                                     // All levels are HEVC — warn user
                                     console.warn('[HLS] ⚠️ All levels are HEVC, browser may not support');
                                     onError?.('检测到 HEVC/H.265 编码，当前浏览器可能不支持');
                                 }
+                            } else if (levels.length > 1) {
+                                // Start on highest resolution variant while keeping ABR auto fallback
+                                const bestLevelIndex = pickBestLevelIndex(levels, playableIndices);
+                                hls.startLevel = bestLevelIndex;
+                                hls.nextLevel = bestLevelIndex;
                             }
                         }
                     }
@@ -425,4 +497,10 @@ export function useHlsPlayer({
             extraBlobs.forEach(url => URL.revokeObjectURL(url));
         };
     }, [src, videoRef, autoPlay, onAutoPlayPrevented, onError, isAdFilterEnabled, adFilterMode, adKeywords, mediaProxyEnabled]);
+
+    return {
+        qualityLevels,
+        currentQualityLevel,
+        setQualityLevel,
+    };
 }

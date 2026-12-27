@@ -11,6 +11,7 @@ export type LocaleOption = 'zh-CN' | 'zh-TW';
 
 export type SortOption =
   | 'default'
+  | 'quality-desc'
   | 'relevance'
   | 'latency-asc'
   | 'date-desc'
@@ -118,6 +119,15 @@ function getEnvSubscriptions(customValue?: string): SourceSubscription[] {
 // Debugging helper
 // console.log("Environment Subscriptions:", getEnvSubscriptions());
 
+function detectBrowserLocale(): LocaleOption {
+  if (typeof navigator === 'undefined') return 'zh-CN';
+  const lang = (navigator.language || '').toLowerCase();
+  if (lang.startsWith('zh-tw') || lang.startsWith('zh-hk') || lang.startsWith('zh-mo') || lang.includes('hant')) {
+    return 'zh-TW';
+  }
+  return 'zh-CN';
+}
+
 // Shared default settings factory to avoid code duplication
 function getDefaultAppSettings(): AppSettings {
   return {
@@ -150,7 +160,7 @@ function getDefaultAppSettings(): AppSettings {
     danmakuOpacity: 0.7,
     danmakuFontSize: 20,
     danmakuDisplayArea: 0.5,
-    locale: 'zh-CN',
+    locale: detectBrowserLocale(),
     blockedCategories: [],
   };
 }
@@ -217,8 +227,14 @@ export const settingsStore = {
       });
 
       // Filter out invalid sources (missing baseUrl etc)
-      const validSources = (Array.isArray(parsed.sources) ? parsed.sources : getDefaultSources())
+      const parsedSources = (Array.isArray(parsed.sources) ? parsed.sources : getDefaultSources())
         .filter((s: any) => s && s.id && s.name && s.baseUrl);
+      const validSubscriptions = mergedSubscriptions.filter((s: any) => s && s.id && s.name && s.url);
+
+      // If upgrading from a previous version where DEFAULT_SOURCES was empty, auto-seed curated defaults
+      const validSources = (parsedSources.length === 0 && validSubscriptions.length === 0)
+        ? getDefaultSources()
+        : parsedSources;
 
       const validPremiumSources = (Array.isArray(parsed.premiumSources) ? parsed.premiumSources : getDefaultPremiumSources())
         .filter((s: any) => s && s.id && s.name && s.baseUrl);
@@ -227,7 +243,7 @@ export const settingsStore = {
       return {
         sources: validSources,
         premiumSources: validPremiumSources,
-        subscriptions: mergedSubscriptions.filter((s: any) => s && s.id && s.name && s.url),
+        subscriptions: validSubscriptions,
         sortBy: parsed.sortBy || 'default',
         searchHistory: parsed.searchHistory !== undefined ? parsed.searchHistory : true,
         watchHistory: parsed.watchHistory !== undefined ? parsed.watchHistory : true,
@@ -254,7 +270,7 @@ export const settingsStore = {
         danmakuOpacity: typeof parsed.danmakuOpacity === 'number' ? parsed.danmakuOpacity : 0.7,
         danmakuFontSize: typeof parsed.danmakuFontSize === 'number' ? parsed.danmakuFontSize : 20,
         danmakuDisplayArea: typeof parsed.danmakuDisplayArea === 'number' ? parsed.danmakuDisplayArea : 0.5,
-        locale: parsed.locale === 'zh-TW' ? 'zh-TW' : 'zh-CN',
+        locale: parsed.locale === 'zh-TW' ? 'zh-TW' : parsed.locale === 'zh-CN' ? 'zh-CN' : detectBrowserLocale(),
         blockedCategories: Array.isArray(parsed.blockedCategories) ? parsed.blockedCategories : [],
       };
     } catch {

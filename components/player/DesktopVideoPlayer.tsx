@@ -210,7 +210,7 @@ export function DesktopVideoPlayer({
   }, [data.isFullscreen]);
 
   // Initialize HLS Player
-  useHlsPlayer({
+  const { qualityLevels, currentQualityLevel, setQualityLevel } = useHlsPlayer({
     videoRef: refs.videoRef,
     src,
     isPremium,
@@ -451,6 +451,9 @@ export function DesktopVideoPlayer({
             onSpeedMenuMouseLeave={logic.startSpeedMenuTimeout}
             webFullscreenSize={webFullscreenSize}
             onCycleWebFullscreenSize={cycleWebFullscreenSize}
+            qualityLevels={qualityLevels}
+            currentQualityLevel={currentQualityLevel}
+            onQualityLevelChange={setQualityLevel}
             // Portal container
             containerRef={containerRef}
           />

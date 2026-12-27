@@ -8,6 +8,9 @@ import type { Block, MainPattern } from './m3u8-ad-types';
 export const AD_PATH_KEYWORDS = [
     'advert', 'preroll', 'midroll', 'postroll',
     'dai', 'vast', 'ima', 'adjump', 'commercial', 'sponsor',
+    'guanggao', 'ppvod', '/ads/', '/ad/', 'ad_ts', 'ad-ts',
+    'adinsert', 'advideo', 'bc_ad', 'gg_ad', 'v_ad_',
+    'aomen', 'macau',
 ];
 
 function scoreKeywords(block: Block, extraKeywords: string[]): number {
@@ -72,19 +75,28 @@ function scoreDurationGrid(block: Block, mainPattern: MainPattern): number {
     return 0;
 }
 
+function scoreEncryptionMismatch(block: Block, mainPattern: MainPattern): number {
+    // Common CMS ad pattern: main video uses AES-128, inserted ad switches to METHOD=NONE
+    if (mainPattern.isEncrypted && block.hasKeyMethodNone && block.segments.length <= 12) {
+        return 4.0;
+    }
+    return 0;
+}
+
 export function scoreBlock(
     block: Block,
     mainPattern: MainPattern,
     extraKeywords: string[] = [],
     isDuplicateSignature: boolean = false,
 ): number {
-    if (block.hasCueTag || isDuplicateSignature) return 10;
+    if (block.hasCueTag || block.hasAdMarker || isDuplicateSignature) return 10;
 
     return scoreKeywords(block, extraKeywords) +
         scoreFilenameMismatch(block, mainPattern) +
         scoreLocationMismatch(block, mainPattern) +
         scoreDurationMismatch(block, mainPattern) +
-        scoreDurationGrid(block, mainPattern);
+        scoreDurationGrid(block, mainPattern) +
+        scoreEncryptionMismatch(block, mainPattern);
 }
 
 export const THRESHOLDS = {

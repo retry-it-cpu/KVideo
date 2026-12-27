@@ -3,6 +3,7 @@ import { Icons } from '@/components/ui/Icon';
 
 import { DesktopMoreMenu } from './DesktopMoreMenu';
 import { DesktopSpeedMenu } from './DesktopSpeedMenu';
+import type { HlsQualityLevel } from '../hooks/useHlsPlayer';
 
 interface DesktopOverlayProps {
     isLoading: boolean;
@@ -40,6 +41,9 @@ interface DesktopOverlayProps {
     onSpeedMenuMouseLeave: () => void;
     webFullscreenSize: 'full' | 'large' | 'focused';
     onCycleWebFullscreenSize: () => void;
+    qualityLevels?: HlsQualityLevel[];
+    currentQualityLevel?: number;
+    onQualityLevelChange?: (level: number) => void;
     containerRef: React.RefObject<HTMLDivElement | null>;
     isRotated?: boolean;
 }
@@ -79,6 +83,9 @@ export function DesktopOverlay({
     onSpeedMenuMouseLeave,
     webFullscreenSize,
     onCycleWebFullscreenSize,
+    qualityLevels,
+    currentQualityLevel,
+    onQualityLevelChange,
     containerRef,
     isRotated = false,
 }: DesktopOverlayProps) {
@@ -100,6 +107,9 @@ export function DesktopOverlay({
                     onCopyLink={onCopyLink}
                     webFullscreenSize={webFullscreenSize}
                     onCycleWebFullscreenSize={onCycleWebFullscreenSize}
+                    qualityLevels={qualityLevels}
+                    currentQualityLevel={currentQualityLevel}
+                    onQualityLevelChange={onQualityLevelChange}
                     containerRef={containerRef}
                     isRotated={isRotated}
                 />

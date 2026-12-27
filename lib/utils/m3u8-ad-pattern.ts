@@ -74,8 +74,14 @@ export function learnMainPattern(blocks: Block[]): MainPattern {
             origin: '',
             usesNtscLikeGrid: false,
             usesFilm24LikeGrid: false,
+            isEncrypted: false,
+            mainKeyLine: null,
         };
     }
+
+    const headerKeyBlock = blocks.find(block => block.hasEncryptionKey && block.keyLine);
+    const isEncrypted = Boolean(mainBlock.hasEncryptionKey || headerKeyBlock?.hasEncryptionKey);
+    const mainKeyLine = mainBlock.keyLine || headerKeyBlock?.keyLine || null;
 
     const filenames = mainBlock.segments.map(segment => extractFilename(segment.url));
     const commonPrefix = findCommonPrefix(filenames);
@@ -96,5 +102,7 @@ export function learnMainPattern(blocks: Block[]): MainPattern {
         ...location,
         usesNtscLikeGrid: hasDominantNtscLikeGrid(mainBlock.segments),
         usesFilm24LikeGrid: hasDominantFilm24LikeGrid(mainBlock.segments),
+        isEncrypted,
+        mainKeyLine,
     };
 }

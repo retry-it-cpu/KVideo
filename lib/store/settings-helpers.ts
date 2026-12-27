@@ -6,6 +6,7 @@ export const WATCH_HISTORY_KEY = 'kvideo-watch-history';
 
 export const sortOptions = {
     'default': '默认排序',
+    'quality-desc': '画质优先（高到低）',
     'relevance': '按相关性',
     'latency-asc': '延迟低到高',
     'date-desc': '发布时间（新到旧）',
