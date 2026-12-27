@@ -3,7 +3,8 @@
 import React from 'react';
 import { Icons } from '@/components/ui/Icon';
 import { usePlayerSettings } from '../hooks/usePlayerSettings';
-import { settingsStore, AdFilterMode } from '@/lib/store/settings-store';
+import { settingsStore, AdFilterMode, type VideoEnhanceMode } from '@/lib/store/settings-store';
+import { VIDEO_ENHANCE_OPTIONS } from '@/lib/player/webgl-enhancer';
 import type { HlsQualityLevel } from '../hooks/useHlsPlayer';
 
 import { createPortal } from 'react-dom';
@@ -58,6 +59,8 @@ export function DesktopMoreMenu({
         setAdFilter,
         adFilterMode,
         setAdFilterMode,
+        videoEnhanceMode,
+        setVideoEnhanceMode,
         fullscreenType,
         setFullscreenType,
         danmakuEnabled,
@@ -76,6 +79,11 @@ export function DesktopMoreMenu({
     const [menuPosition, setMenuPosition] = React.useState({ top: 0, left: 0, maxHeight: 'none', openUpward: false, align: 'right' as 'left' | 'right' });
     const [isAdFilterOpen, setAdFilterOpen] = React.useState(false);
     const [isQualityOpen, setQualityOpen] = React.useState(false);
+    const [isEnhanceOpen, setEnhanceOpen] = React.useState(false);
+
+    const currentEnhanceLabel = React.useMemo(() => {
+        return VIDEO_ENHANCE_OPTIONS.find((opt) => opt.mode === videoEnhanceMode)?.label || '关闭 (原画)';
+    }, [videoEnhanceMode]);
 
     const currentQualityLabel = React.useMemo(() => {
         if (currentQualityLevel === -1) return '自动(最高)';
@@ -456,6 +464,45 @@ export function DesktopMoreMenu({
                     </div>
                 </div>
             )}
+
+            {/* AI / GPU Real-Time Video Quality Enhancer Selector */}
+            <div className="px-3 py-2 sm:px-4 sm:py-2.5 flex items-center justify-between gap-4 sm:gap-6">
+                <div className="flex items-center gap-2 sm:gap-3 text-xs sm:text-sm text-[var(--text-color)]">
+                    <Icons.Sparkles size={16} className={`sm:w-[18px] sm:h-[18px] ${videoEnhanceMode !== 'off' ? 'text-[var(--accent-color)]' : ''}`} />
+                    <span>AI 画质增强</span>
+                </div>
+                <div className="relative">
+                    <button
+                        onClick={() => setEnhanceOpen(!isEnhanceOpen)}
+                        className={`flex items-center gap-1 sm:gap-1.5 bg-[var(--glass-bg)] border text-[10px] sm:text-xs rounded-[var(--radius-2xl)] px-2 sm:px-2.5 py-1 sm:py-1.5 outline-none hover:border-[var(--accent-color)] hover:bg-[color-mix(in_srgb,var(--accent-color)_5%,transparent)] transition-all cursor-pointer whitespace-nowrap ${videoEnhanceMode !== 'off' ? 'border-[var(--accent-color)] text-[var(--accent-color)] font-medium' : 'border-[var(--glass-border)] text-[var(--text-color)]'}`}
+                    >
+                        <span>{currentEnhanceLabel}</span>
+                        <Icons.ChevronDown size={12} className={`text-[var(--text-color-secondary)] transition-transform duration-300 ${isEnhanceOpen ? 'rotate-180' : ''}`} />
+                    </button>
+
+                    {isEnhanceOpen && (
+                        <>
+                            <div className="fixed inset-0 z-10 cursor-default" onClick={() => setEnhanceOpen(false)} />
+                            <div className="absolute right-0 top-full mt-2 w-44 sm:w-48 bg-[var(--glass-bg)] backdrop-blur-[25px] saturate-[180%] border border-[var(--glass-border)] rounded-[var(--radius-2xl)] shadow-[var(--shadow-md)] p-1 overflow-hidden z-20 flex flex-col animate-in fade-in zoom-in-95 duration-200">
+                                {VIDEO_ENHANCE_OPTIONS.map((opt) => (
+                                    <button
+                                        key={opt.mode}
+                                        onClick={() => {
+                                            setVideoEnhanceMode(opt.mode as VideoEnhanceMode);
+                                            setEnhanceOpen(false);
+                                        }}
+                                        className={`text-left text-[10px] sm:text-xs px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-[var(--radius-2xl)] hover:bg-[color-mix(in_srgb,var(--accent-color)_15%,transparent)] transition-colors w-full flex items-center justify-between gap-2 ${videoEnhanceMode === opt.mode ? 'text-[var(--accent-color)] font-medium bg-[color-mix(in_srgb,var(--accent-color)_5%,transparent)]' : 'text-[var(--text-color)]'}`}
+                                        title={opt.description}
+                                    >
+                                        <span className="truncate">{opt.label}</span>
+                                        {videoEnhanceMode === opt.mode && <Icons.Check size={10} className="sm:w-[12px] sm:h-[12px] text-[var(--accent-color)] shrink-0" />}
+                                    </button>
+                                ))}
+                            </div>
+                        </>
+                    )}
+                </div>
+            </div>
 
             {/* Ad Filter Mode Selector */}
             <div className="px-3 py-2 sm:px-4 sm:py-2.5 flex items-center justify-between gap-4 sm:gap-6">

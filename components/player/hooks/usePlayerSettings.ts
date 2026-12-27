@@ -5,6 +5,7 @@ import {
     settingsStore,
     type AppSettings,
     type AdFilterMode,
+    type VideoEnhanceMode,
 } from '@/lib/store/settings-store';
 import {
     premiumModeSettingsStore,
@@ -22,6 +23,7 @@ interface PlayerSettingsSnapshot {
     adFilter: boolean;
     adFilterMode: AdFilterMode;
     adKeywords: string[];
+    videoEnhanceMode: VideoEnhanceMode;
     fullscreenType: 'auto' | 'native' | 'window';
     proxyMode: 'retry' | 'none' | 'always';
     danmakuEnabled: boolean;
@@ -45,6 +47,7 @@ function getPlayerSettingsSnapshot(isPremium: boolean, mediaProxyEnabled: boolea
         adFilter: globalSettings.adFilter,
         adFilterMode: modeSettings.adFilterMode,
         adKeywords: globalSettings.adKeywords,
+        videoEnhanceMode: modeSettings.videoEnhanceMode,
         fullscreenType: modeSettings.fullscreenType,
         proxyMode: mediaProxyEnabled ? modeSettings.proxyMode : 'none',
         danmakuEnabled: modeSettings.danmakuEnabled,
@@ -66,6 +69,7 @@ function playerSettingsEqual(a: PlayerSettingsSnapshot, b: PlayerSettingsSnapsho
         a.adFilter === b.adFilter &&
         a.adFilterMode === b.adFilterMode &&
         a.adKeywords === b.adKeywords &&
+        a.videoEnhanceMode === b.videoEnhanceMode &&
         a.fullscreenType === b.fullscreenType &&
         a.proxyMode === b.proxyMode &&
         a.danmakuEnabled === b.danmakuEnabled &&
@@ -165,6 +169,10 @@ export function usePlayerSettings(isPremium: boolean = false) {
         updateGlobalSettings({ adKeywords: value });
     }, [updateGlobalSettings]);
 
+    const setVideoEnhanceMode = useCallback((value: VideoEnhanceMode) => {
+        updateModeSettings({ videoEnhanceMode: value });
+    }, [updateModeSettings]);
+
     const setFullscreenType = useCallback((value: 'auto' | 'native' | 'window') => {
         updateModeSettings({ fullscreenType: value });
     }, [updateModeSettings]);
@@ -204,6 +212,7 @@ export function usePlayerSettings(isPremium: boolean = false) {
         setAdFilter,
         setAdFilterMode,
         setAdKeywords,
+        setVideoEnhanceMode,
         setFullscreenType,
         setProxyMode,
         setDanmakuEnabled,

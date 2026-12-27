@@ -13,6 +13,13 @@ import { sortVideos } from '../lib/utils/sort';
 import { DEFAULT_SOURCES } from '../lib/api/default-sources';
 import { getSourceName } from '../lib/utils/source-names';
 import { filterM3u8Ad } from '../lib/utils/m3u8-utils';
+import {
+  computeEnhancerCanvasSize,
+  getVideoEnhanceBadge,
+  modeToShaderUniform,
+  VIDEO_ENHANCE_OPTIONS,
+} from '../lib/player/webgl-enhancer';
+import { normalizeVideoEnhanceMode } from '../lib/store/settings-store';
 import type { Video } from '../lib/types';
 
 test('Traditional Chinese search queries convert and resolve regional movie/anime aliases', () => {
@@ -182,4 +189,25 @@ test('filterM3u8Ad preserves legitimate obfuscated discontinuity streams (dytt l
   assert.equal(filtered.includes('8e5c34e86ee5eae72d31fec3d8e3186e.ts'), true);
   assert.equal(filtered.includes('fe8280a505e3fd2daa5dc52edceabdea.ts'), true);
   assert.equal(filtered.includes('f9adc60bb00916d9b0c26a536dc13dd4.ts'), true);
+});
+
+test('WebGL video enhancer sizing and modes validate cleanly', () => {
+  assert.equal(VIDEO_ENHANCE_OPTIONS.length, 4);
+  assert.equal(normalizeVideoEnhanceMode('anime'), 'anime');
+  assert.equal(normalizeVideoEnhanceMode('cinema'), 'cinema');
+  assert.equal(normalizeVideoEnhanceMode('vivid'), 'vivid');
+  assert.equal(normalizeVideoEnhanceMode('invalid'), 'off');
+  assert.equal(modeToShaderUniform('off'), 0);
+  assert.equal(modeToShaderUniform('cinema'), 1);
+  assert.equal(modeToShaderUniform('anime'), 2);
+  assert.equal(modeToShaderUniform('vivid'), 3);
+  assert.equal(getVideoEnhanceBadge('anime'), 'AI 动画超清');
+
+  // 720p video on 1080p display upscales cleanly preserving 16:9
+  const upscaled = computeEnhancerCanvasSize(1280, 720, 1920, 1080, 1);
+  assert.deepEqual(upscaled, { width: 1920, height: 1080 });
+
+  // Caps at 2x source or 4K ceiling
+  const capped = computeEnhancerCanvasSize(1280, 720, 3840, 2160, 2);
+  assert.deepEqual(capped, { width: 2560, height: 1440 });
 });

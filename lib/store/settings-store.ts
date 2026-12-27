@@ -23,6 +23,14 @@ export type SortOption =
 export type SearchDisplayMode = 'normal' | 'grouped';
 export type AdFilterMode = 'off' | 'keyword' | 'heuristic' | 'aggressive';
 export type ProxyMode = 'retry' | 'none' | 'always';
+export type VideoEnhanceMode = 'off' | 'cinema' | 'anime' | 'vivid';
+
+export function normalizeVideoEnhanceMode(value: unknown): VideoEnhanceMode {
+  if (value === 'cinema' || value === 'anime' || value === 'vivid') {
+    return value;
+  }
+  return 'off';
+}
 
 export const DEFAULT_SEEK_STEP_SECONDS = 10;
 export const MIN_SEEK_STEP_SECONDS = 1;
@@ -54,6 +62,7 @@ export interface AppSettings {
   adFilter: boolean; // Filter ad tags from m3u8 (legacy, kept for compatibility)
   adFilterMode: AdFilterMode; // 'off' | 'keyword' | 'heuristic' | 'aggressive'
   adKeywords: string[]; // Dynamically loaded ad keywords
+  videoEnhanceMode: VideoEnhanceMode; // WebGL GPU video enhancement mode
   // Search & Display settings
   realtimeLatency: boolean; // Enable real-time latency ping updates
   searchDisplayMode: SearchDisplayMode; // 'normal' = individual cards, 'grouped' = group same-name videos
@@ -147,6 +156,7 @@ function getDefaultAppSettings(): AppSettings {
     adFilter: false,
     adFilterMode: 'heuristic',
     adKeywords: [],
+    videoEnhanceMode: 'off',
     realtimeLatency: false,
     searchDisplayMode: 'normal',
     episodeReverseOrder: false,
@@ -257,6 +267,7 @@ export const settingsStore = {
         adFilter: parsed.adFilter !== undefined ? parsed.adFilter : false,
         adFilterMode: parsed.adFilterMode || 'heuristic',
         adKeywords: Array.isArray(parsed.adKeywords) ? parsed.adKeywords : [],
+        videoEnhanceMode: normalizeVideoEnhanceMode(parsed.videoEnhanceMode),
         realtimeLatency: parsed.realtimeLatency !== undefined ? parsed.realtimeLatency : false,
         searchDisplayMode: parsed.searchDisplayMode === 'grouped' ? 'grouped' : 'normal',
         episodeReverseOrder: parsed.episodeReverseOrder !== undefined ? parsed.episodeReverseOrder : false,

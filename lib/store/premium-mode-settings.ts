@@ -9,8 +9,10 @@ import {
   type SearchDisplayMode,
   type ProxyMode,
   type AdFilterMode,
+  type VideoEnhanceMode,
   DEFAULT_SEEK_STEP_SECONDS,
   normalizeSeekStepSeconds,
+  normalizeVideoEnhanceMode,
 } from './settings-store';
 
 const PREMIUM_MODE_SETTINGS_KEY = 'kvideo-premium-mode-settings';
@@ -25,6 +27,7 @@ export interface ModeSettings {
   seekStepSeconds: number;
   showModeIndicator: boolean;
   adFilterMode: AdFilterMode;
+  videoEnhanceMode: VideoEnhanceMode;
   fullscreenType: 'auto' | 'native' | 'window';
   proxyMode: ProxyMode;
   realtimeLatency: boolean;
@@ -50,6 +53,7 @@ function getDefaultModeSettings(): ModeSettings {
     seekStepSeconds: DEFAULT_SEEK_STEP_SECONDS,
     showModeIndicator: false,
     adFilterMode: 'heuristic',
+    videoEnhanceMode: 'off',
     fullscreenType: 'auto',
     proxyMode: 'retry',
     realtimeLatency: false,
@@ -88,6 +92,7 @@ export const premiumModeSettingsStore = {
         seekStepSeconds: normalizeSeekStepSeconds(parsed.seekStepSeconds),
         showModeIndicator: parsed.showModeIndicator !== undefined ? parsed.showModeIndicator : false,
         adFilterMode: parsed.adFilterMode || 'heuristic',
+        videoEnhanceMode: normalizeVideoEnhanceMode(parsed.videoEnhanceMode),
         fullscreenType: (parsed.fullscreenType === 'window' || parsed.fullscreenType === 'native' || parsed.fullscreenType === 'auto') ? parsed.fullscreenType : 'auto',
         proxyMode: (parsed.proxyMode === 'retry' || parsed.proxyMode === 'none' || parsed.proxyMode === 'always') ? parsed.proxyMode : 'retry',
         realtimeLatency: parsed.realtimeLatency !== undefined ? parsed.realtimeLatency : false,
@@ -149,6 +154,7 @@ export function getModeSettings(isPremium: boolean): ModeSettings {
     seekStepSeconds: s.seekStepSeconds,
     showModeIndicator: s.showModeIndicator,
     adFilterMode: s.adFilterMode,
+    videoEnhanceMode: s.videoEnhanceMode,
     fullscreenType: s.fullscreenType,
     proxyMode: s.proxyMode,
     realtimeLatency: s.realtimeLatency,

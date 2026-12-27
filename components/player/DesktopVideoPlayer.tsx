@@ -10,6 +10,8 @@ import { useVideoResolution } from './hooks/useVideoResolution';
 import { DesktopControlsWrapper } from './desktop/DesktopControlsWrapper';
 import { DesktopOverlayWrapper } from './desktop/DesktopOverlayWrapper';
 import { DanmakuCanvas } from './DanmakuCanvas';
+import { VideoEnhancerCanvas } from './VideoEnhancerCanvas';
+import { getVideoEnhanceBadge } from '@/lib/player/webgl-enhancer';
 import { usePlayerSettings } from './hooks/usePlayerSettings';
 import { useDanmaku } from './hooks/useDanmaku';
 import { useIsIOS, useIsMobile } from '@/lib/hooks/mobile/useDeviceDetection';
@@ -91,7 +93,9 @@ export function DesktopVideoPlayer({
   onResolutionDetected,
 }: DesktopVideoPlayerProps) {
   const { refs, data, actions } = useDesktopPlayerState();
-  const { fullscreenType: settingsFullscreenType } = usePlayerSettings(isPremium);
+  const { fullscreenType: settingsFullscreenType, videoEnhanceMode } = usePlayerSettings(isPremium);
+  const [isEnhancerActive, setIsEnhancerActive] = React.useState(false);
+  const enhanceBadge = getVideoEnhanceBadge(videoEnhanceMode);
   const isIOS = useIsIOS();
   const isMobile = useIsMobile();
   const [viewportMetrics, setViewportMetrics] = React.useState<ViewportMetrics>(() => readViewportMetrics());
@@ -369,7 +373,7 @@ export function DesktopVideoPlayer({
           {/* Video Element */}
           <video
             ref={videoRef}
-            className="w-full h-full object-contain"
+            className={`w-full h-full object-contain ${isEnhancerActive ? 'opacity-0' : 'opacity-100'}`}
             poster={poster}
             x-webkit-airplay="allow"
             playsInline={true} // Crucial for iOS custom fullscreen to work without native player taking over
@@ -389,6 +393,13 @@ export function DesktopVideoPlayer({
             {...LEGACY_INLINE_VIDEO_PROPS} // Legacy iOS support
           />
 
+          {/* Real-time WebGL GPU Video Enhancer Overlay */}
+          <VideoEnhancerCanvas
+            videoRef={videoRef}
+            mode={videoEnhanceMode}
+            onActiveChange={setIsEnhancerActive}
+          />
+
           {/* Danmaku Canvas */}
           {danmakuEnabled && danmakuComments.length > 0 && (
             <DanmakuCanvas
@@ -399,13 +410,20 @@ export function DesktopVideoPlayer({
             />
           )}
 
-          {/* Video Resolution Badge - follows controls bar visibility */}
-          {videoResolution && (
-            <div className={`absolute top-3 left-3 z-20 pointer-events-none transition-opacity duration-300 ${data.showControls ? 'opacity-80' : 'opacity-0'}`}>
-              <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold text-white ${videoResolution.color}`}>
-                {videoResolution.label}
-                <span className="font-normal opacity-80">{videoResolution.width}x{videoResolution.height}</span>
-              </span>
+          {/* Video Resolution & AI Enhancement Badge - follows controls bar visibility */}
+          {(videoResolution || (isEnhancerActive && enhanceBadge)) && (
+            <div className={`absolute top-3 left-3 z-20 pointer-events-none flex items-center gap-1.5 transition-opacity duration-300 ${data.showControls ? 'opacity-85' : 'opacity-0'}`}>
+              {videoResolution && (
+                <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold text-white ${videoResolution.color}`}>
+                  {videoResolution.label}
+                  <span className="font-normal opacity-80">{videoResolution.width}x{videoResolution.height}</span>
+                </span>
+              )}
+              {isEnhancerActive && enhanceBadge && (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold text-white bg-gradient-to-r from-violet-500 to-cyan-500 shadow-sm">
+                  {enhanceBadge}
+                </span>
+              )}
             </div>
           )}
 
