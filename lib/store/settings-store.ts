@@ -7,8 +7,11 @@ import { DEFAULT_SOURCES } from '@/lib/api/default-sources';
 import { PREMIUM_SOURCES } from '@/lib/api/premium-sources';
 import { createSubscription } from '@/lib/utils/source-import-utils';
 
+export type LocaleOption = 'zh-CN' | 'zh-TW';
+
 export type SortOption =
   | 'default'
+  | 'quality-desc'
   | 'relevance'
   | 'latency-asc'
   | 'date-desc'
@@ -20,6 +23,18 @@ export type SortOption =
 export type SearchDisplayMode = 'normal' | 'grouped';
 export type AdFilterMode = 'off' | 'keyword' | 'heuristic' | 'aggressive';
 export type ProxyMode = 'retry' | 'none' | 'always';
+
+export const DEFAULT_SEEK_STEP_SECONDS = 10;
+export const MIN_SEEK_STEP_SECONDS = 1;
+export const MAX_SEEK_STEP_SECONDS = 120;
+
+export function normalizeSeekStepSeconds(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return DEFAULT_SEEK_STEP_SECONDS;
+  }
+
+  return Math.min(MAX_SEEK_STEP_SECONDS, Math.max(MIN_SEEK_STEP_SECONDS, Math.round(value)));
+}
 
 export interface AppSettings {
   sources: VideoSource[];
@@ -34,6 +49,7 @@ export interface AppSettings {
   skipIntroSeconds: number;
   autoSkipOutro: boolean;
   skipOutroSeconds: number;
+  seekStepSeconds: number;
   showModeIndicator: boolean; // Show '直连模式'/'代理模式' badge on player
   adFilter: boolean; // Filter ad tags from m3u8 (legacy, kept for compatibility)
   adFilterMode: AdFilterMode; // 'off' | 'keyword' | 'heuristic' | 'aggressive'
@@ -46,12 +62,15 @@ export interface AppSettings {
   proxyMode: ProxyMode; // Proxy behavior: 'retry' | 'none' | 'always'
   rememberScrollPosition: boolean; // Remember scroll position when navigating back or refreshing
   personalizedRecommendations: boolean; // Show personalized recommendations based on watch history
+  videoTogetherEnabled: boolean; // Show VideoTogether entry on supported player pages
   // Danmaku settings
   danmakuEnabled: boolean; // Show danmaku overlay on video
   danmakuApiUrl: string; // Self-hosted danmaku API endpoint
   danmakuOpacity: number; // 0.1 - 1.0
   danmakuFontSize: number; // px
   danmakuDisplayArea: number; // 0.25 | 0.5 | 0.75 | 1.0
+  locale: LocaleOption; // 'zh-CN' (Simplified) or 'zh-TW' (Traditional)
+  blockedCategories: string[]; // Category keywords to hide from search results (e.g. '伦理')
 }
 
 import { exportSettings, importSettings, SEARCH_HISTORY_KEY, WATCH_HISTORY_KEY } from './settings-helpers';
@@ -100,6 +119,15 @@ function getEnvSubscriptions(customValue?: string): SourceSubscription[] {
 // Debugging helper
 // console.log("Environment Subscriptions:", getEnvSubscriptions());
 
+function detectBrowserLocale(): LocaleOption {
+  if (typeof navigator === 'undefined') return 'zh-CN';
+  const lang = (navigator.language || '').toLowerCase();
+  if (lang.startsWith('zh-tw') || lang.startsWith('zh-hk') || lang.startsWith('zh-mo') || lang.includes('hant')) {
+    return 'zh-TW';
+  }
+  return 'zh-CN';
+}
+
 // Shared default settings factory to avoid code duplication
 function getDefaultAppSettings(): AppSettings {
   return {
@@ -114,6 +142,7 @@ function getDefaultAppSettings(): AppSettings {
     skipIntroSeconds: 0,
     autoSkipOutro: false,
     skipOutroSeconds: 0,
+    seekStepSeconds: DEFAULT_SEEK_STEP_SECONDS,
     showModeIndicator: false,
     adFilter: false,
     adFilterMode: 'heuristic',
@@ -125,12 +154,33 @@ function getDefaultAppSettings(): AppSettings {
     proxyMode: 'retry',
     rememberScrollPosition: true,
     personalizedRecommendations: true,
+    videoTogetherEnabled: false,
     danmakuEnabled: false,
     danmakuApiUrl: process.env.NEXT_PUBLIC_DANMAKU_API_URL || '',
     danmakuOpacity: 0.7,
     danmakuFontSize: 20,
     danmakuDisplayArea: 0.5,
+    locale: detectBrowserLocale(),
+    blockedCategories: [],
   };
+}
+
+export function hasStoredAppSetting(key: keyof AppSettings): boolean {
+  if (typeof window === 'undefined') {
+    return false;
+  }
+
+  const stored = localStorage.getItem(SETTINGS_KEY);
+  if (!stored) {
+    return false;
+  }
+
+  try {
+    const parsed = JSON.parse(stored);
+    return Object.prototype.hasOwnProperty.call(parsed, key);
+  } catch {
+    return false;
+  }
 }
 
 export const settingsStore = {
@@ -177,8 +227,14 @@ export const settingsStore = {
       });
 
       // Filter out invalid sources (missing baseUrl etc)
-      const validSources = (Array.isArray(parsed.sources) ? parsed.sources : getDefaultSources())
+      const parsedSources = (Array.isArray(parsed.sources) ? parsed.sources : getDefaultSources())
         .filter((s: any) => s && s.id && s.name && s.baseUrl);
+      const validSubscriptions = mergedSubscriptions.filter((s: any) => s && s.id && s.name && s.url);
+
+      // If upgrading from a previous version where DEFAULT_SOURCES was empty, auto-seed curated defaults
+      const validSources = (parsedSources.length === 0 && validSubscriptions.length === 0)
+        ? getDefaultSources()
+        : parsedSources;
 
       const validPremiumSources = (Array.isArray(parsed.premiumSources) ? parsed.premiumSources : getDefaultPremiumSources())
         .filter((s: any) => s && s.id && s.name && s.baseUrl);
@@ -187,7 +243,7 @@ export const settingsStore = {
       return {
         sources: validSources,
         premiumSources: validPremiumSources,
-        subscriptions: mergedSubscriptions.filter((s: any) => s && s.id && s.name && s.url),
+        subscriptions: validSubscriptions,
         sortBy: parsed.sortBy || 'default',
         searchHistory: parsed.searchHistory !== undefined ? parsed.searchHistory : true,
         watchHistory: parsed.watchHistory !== undefined ? parsed.watchHistory : true,
@@ -196,6 +252,7 @@ export const settingsStore = {
         skipIntroSeconds: typeof parsed.skipIntroSeconds === 'number' ? parsed.skipIntroSeconds : 0,
         autoSkipOutro: parsed.autoSkipOutro !== undefined ? parsed.autoSkipOutro : false,
         skipOutroSeconds: typeof parsed.skipOutroSeconds === 'number' ? parsed.skipOutroSeconds : 0,
+        seekStepSeconds: normalizeSeekStepSeconds(parsed.seekStepSeconds),
         showModeIndicator: parsed.showModeIndicator !== undefined ? parsed.showModeIndicator : false,
         adFilter: parsed.adFilter !== undefined ? parsed.adFilter : false,
         adFilterMode: parsed.adFilterMode || 'heuristic',
@@ -207,11 +264,14 @@ export const settingsStore = {
         proxyMode: (parsed.proxyMode === 'retry' || parsed.proxyMode === 'none' || parsed.proxyMode === 'always') ? parsed.proxyMode : 'retry',
         rememberScrollPosition: parsed.rememberScrollPosition !== undefined ? parsed.rememberScrollPosition : true,
         personalizedRecommendations: parsed.personalizedRecommendations !== undefined ? parsed.personalizedRecommendations : true,
+        videoTogetherEnabled: parsed.videoTogetherEnabled !== undefined ? parsed.videoTogetherEnabled : false,
         danmakuEnabled: parsed.danmakuEnabled !== undefined ? parsed.danmakuEnabled : false,
         danmakuApiUrl: typeof parsed.danmakuApiUrl === 'string' ? (parsed.danmakuApiUrl || process.env.NEXT_PUBLIC_DANMAKU_API_URL || '') : (process.env.NEXT_PUBLIC_DANMAKU_API_URL || ''),
         danmakuOpacity: typeof parsed.danmakuOpacity === 'number' ? parsed.danmakuOpacity : 0.7,
         danmakuFontSize: typeof parsed.danmakuFontSize === 'number' ? parsed.danmakuFontSize : 20,
         danmakuDisplayArea: typeof parsed.danmakuDisplayArea === 'number' ? parsed.danmakuDisplayArea : 0.5,
+        locale: parsed.locale === 'zh-TW' ? 'zh-TW' : parsed.locale === 'zh-CN' ? 'zh-CN' : detectBrowserLocale(),
+        blockedCategories: Array.isArray(parsed.blockedCategories) ? parsed.blockedCategories : [],
       };
     } catch {
       // Even if localStorage fails, we should return defaults + ENV subscriptions

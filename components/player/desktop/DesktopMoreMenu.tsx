@@ -4,27 +4,40 @@ import React from 'react';
 import { Icons } from '@/components/ui/Icon';
 import { usePlayerSettings } from '../hooks/usePlayerSettings';
 import { settingsStore, AdFilterMode } from '@/lib/store/settings-store';
+import type { HlsQualityLevel } from '../hooks/useHlsPlayer';
 
 import { createPortal } from 'react-dom';
 
 interface DesktopMoreMenuProps {
     showMoreMenu: boolean;
+    isPremium?: boolean;
     isProxied?: boolean;
     onToggleMoreMenu: () => void;
     onMouseEnter: () => void;
     onMouseLeave: () => void;
     onCopyLink: (type?: 'original' | 'proxy') => void;
+    webFullscreenSize: 'full' | 'large' | 'focused';
+    onCycleWebFullscreenSize: () => void;
+    qualityLevels?: HlsQualityLevel[];
+    currentQualityLevel?: number;
+    onQualityLevelChange?: (level: number) => void;
     containerRef: React.RefObject<HTMLDivElement | null>;
     isRotated?: boolean;
 }
 
 export function DesktopMoreMenu({
     showMoreMenu,
+    isPremium = false,
     isProxied = false,
     onToggleMoreMenu,
     onMouseEnter,
     onMouseLeave,
     onCopyLink,
+    webFullscreenSize,
+    onCycleWebFullscreenSize,
+    qualityLevels = [],
+    currentQualityLevel = -1,
+    onQualityLevelChange,
     containerRef,
     isRotated = false
 }: DesktopMoreMenuProps) {
@@ -56,18 +69,30 @@ export function DesktopMoreMenu({
         setDanmakuFontSize,
         danmakuDisplayArea,
         setDanmakuDisplayArea,
-    } = usePlayerSettings();
+    } = usePlayerSettings(isPremium);
 
     const buttonRef = React.useRef<HTMLButtonElement>(null);
     const menuRef = React.useRef<HTMLDivElement>(null);
     const [menuPosition, setMenuPosition] = React.useState({ top: 0, left: 0, maxHeight: 'none', openUpward: false, align: 'right' as 'left' | 'right' });
     const [isAdFilterOpen, setAdFilterOpen] = React.useState(false);
+    const [isQualityOpen, setQualityOpen] = React.useState(false);
+
+    const currentQualityLabel = React.useMemo(() => {
+        if (currentQualityLevel === -1) return '自动(最高)';
+        const found = qualityLevels.find((lvl) => lvl.index === currentQualityLevel);
+        return found ? found.label : '自动(最高)';
+    }, [currentQualityLevel, qualityLevels]);
 
     const AD_FILTER_LABELS: Record<string, string> = {
         off: '关闭',
         keyword: '关键词',
         heuristic: '智能(Beta)',
         aggressive: '激进'
+    };
+    const WEB_FULLSCREEN_SIZE_LABELS: Record<'full' | 'large' | 'focused', string> = {
+        full: '铺满窗口',
+        large: '大窗模式',
+        focused: '聚焦影院',
     };
 
     const [isFullscreen, setIsFullscreen] = React.useState(false);
@@ -346,6 +371,20 @@ export function DesktopMoreMenu({
                 </div>
             </div>
 
+            <div className={`${isRotated ? 'px-2 py-1.5' : 'px-3 py-2 sm:px-4 sm:py-2.5'} flex items-center justify-between gap-4`}>
+                <div className={`flex items-center gap-2 text-[var(--text-color)] ${isRotated ? 'text-[11px]' : 'text-xs sm:text-sm'}`}>
+                    <Icons.Target size={isRotated ? 14 : 16} className="sm:w-[18px] sm:h-[18px]" />
+                    <span>网页全屏尺寸</span>
+                </div>
+                <button
+                    onClick={onCycleWebFullscreenSize}
+                    className={`flex items-center gap-1 bg-[var(--glass-bg)] border border-[var(--glass-border)] text-[var(--text-color)] rounded-[var(--radius-2xl)] outline-none hover:border-[var(--accent-color)] hover:bg-[color-mix(in_srgb,var(--accent-color)_5%,transparent)] transition-all cursor-pointer whitespace-nowrap ${isRotated ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 sm:px-2.5 py-1 sm:py-1.5 text-[10px] sm:text-xs'}`}
+                >
+                    <span>{WEB_FULLSCREEN_SIZE_LABELS[webFullscreenSize]}</span>
+                    <Icons.ChevronDown size={isRotated ? 10 : 12} className="text-[var(--text-color-secondary)]" />
+                </button>
+            </div>
+
             {/* Show Mode Indicator Switch */}
             <div className={`${isRotated ? 'px-2 py-1.5' : 'px-3 py-2 sm:px-4 sm:py-2.5'} flex items-center justify-between gap-4`}>
                 <div className={`flex items-center gap-2 text-[var(--text-color)] ${isRotated ? 'text-[11px]' : 'text-xs sm:text-sm'}`}>
@@ -367,6 +406,56 @@ export function DesktopMoreMenu({
                     />
                 </button>
             </div>
+
+            {/* Quality Level Selector (shown when stream offers multiple HLS variants) */}
+            {qualityLevels.length > 1 && onQualityLevelChange && (
+                <div className="px-3 py-2 sm:px-4 sm:py-2.5 flex items-center justify-between gap-4 sm:gap-6">
+                    <div className="flex items-center gap-2 sm:gap-3 text-xs sm:text-sm text-[var(--text-color)]">
+                        <Icons.Sparkles size={16} className="sm:w-[18px] sm:h-[18px]" />
+                        <span>画质选择</span>
+                    </div>
+                    <div className="relative">
+                        <button
+                            onClick={() => setQualityOpen(!isQualityOpen)}
+                            className="flex items-center gap-1 sm:gap-1.5 bg-[var(--glass-bg)] border border-[var(--glass-border)] text-[var(--text-color)] text-[10px] sm:text-xs rounded-[var(--radius-2xl)] px-2 sm:px-2.5 py-1 sm:py-1.5 outline-none hover:border-[var(--accent-color)] hover:bg-[color-mix(in_srgb,var(--accent-color)_5%,transparent)] transition-all cursor-pointer whitespace-nowrap"
+                        >
+                            <span>{currentQualityLabel}</span>
+                            <Icons.ChevronDown size={12} className={`text-[var(--text-color-secondary)] transition-transform duration-300 ${isQualityOpen ? 'rotate-180' : ''}`} />
+                        </button>
+
+                        {isQualityOpen && (
+                            <>
+                                <div className="fixed inset-0 z-10 cursor-default" onClick={() => setQualityOpen(false)} />
+                                <div className="absolute right-0 top-full mt-2 w-28 sm:w-32 bg-[var(--glass-bg)] backdrop-blur-[25px] saturate-[180%] border border-[var(--glass-border)] rounded-[var(--radius-2xl)] shadow-[var(--shadow-md)] p-1 overflow-hidden z-20 flex flex-col animate-in fade-in zoom-in-95 duration-200">
+                                    <button
+                                        onClick={() => {
+                                            onQualityLevelChange(-1);
+                                            setQualityOpen(false);
+                                        }}
+                                        className={`text-left text-[10px] sm:text-xs px-2 sm:px-3 py-1.5 sm:py-2 rounded-[var(--radius-2xl)] hover:bg-[color-mix(in_srgb,var(--accent-color)_15%,transparent)] transition-colors w-full flex items-center justify-between ${currentQualityLevel === -1 ? 'text-[var(--accent-color)] font-medium bg-[color-mix(in_srgb,var(--accent-color)_5%,transparent)]' : 'text-[var(--text-color)]'}`}
+                                    >
+                                        <span>自动(最高)</span>
+                                        {currentQualityLevel === -1 && <Icons.Check size={10} className="sm:w-[12px] sm:h-[12px] text-[var(--accent-color)]" />}
+                                    </button>
+                                    {qualityLevels.map((lvl) => (
+                                        <button
+                                            key={lvl.index}
+                                            onClick={() => {
+                                                onQualityLevelChange(lvl.index);
+                                                setQualityOpen(false);
+                                            }}
+                                            className={`text-left text-[10px] sm:text-xs px-2 sm:px-3 py-1.5 sm:py-2 rounded-[var(--radius-2xl)] hover:bg-[color-mix(in_srgb,var(--accent-color)_15%,transparent)] transition-colors w-full flex items-center justify-between ${currentQualityLevel === lvl.index ? 'text-[var(--accent-color)] font-medium bg-[color-mix(in_srgb,var(--accent-color)_5%,transparent)]' : 'text-[var(--text-color)]'}`}
+                                        >
+                                            <span>{lvl.label}</span>
+                                            {currentQualityLevel === lvl.index && <Icons.Check size={10} className="sm:w-[12px] sm:h-[12px] text-[var(--accent-color)]" />}
+                                        </button>
+                                    ))}
+                                </div>
+                            </>
+                        )}
+                    </div>
+                </div>
+            )}
 
             {/* Ad Filter Mode Selector */}
             <div className="px-3 py-2 sm:px-4 sm:py-2.5 flex items-center justify-between gap-4 sm:gap-6">

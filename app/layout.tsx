@@ -1,8 +1,9 @@
 import React from 'react';
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { ThemeProvider } from "@/components/ThemeProvider";
+import { AutoSync } from '@/components/AutoSync'; // <-- 引入了自动同步组件
+import { SiteIconProvider } from '@/components/SiteIconProvider';
 import { TVProvider } from "@/lib/contexts/TVContext";
 import { TVNavigationInitializer } from "@/components/TVNavigationInitializer";
 import { Analytics } from "@vercel/analytics/react";
@@ -12,8 +13,17 @@ import { siteConfig } from "@/lib/config/site-config";
 import { AdKeywordsInjector } from "@/components/AdKeywordsInjector";
 import { BackToTop } from "@/components/ui/BackToTop";
 import { ScrollPositionManager } from "@/components/ScrollPositionManager";
+import { LocaleProvider } from "@/components/LocaleProvider";
+import { RuntimeFeaturesProvider } from "@/components/RuntimeFeaturesProvider";
+import { VideoTogetherController } from '@/components/VideoTogetherController';
+import { shouldEnableVercelAnalytics } from '@/lib/config/deployment';
+import { getRuntimeFeatures } from "@/lib/server/runtime-features";
+import { resolveSiteIconSrc } from '@/lib/server/site-icon';
 import fs from 'fs';
 import path from 'path';
+
+const DEFAULT_VIDEOTOGETHER_SCRIPT_URL =
+  'https://fastly.jsdelivr.net/gh/VideoTogether/VideoTogether@latest/release/extension.website.user.js';
 
 // Server Component specifically for reading env/file (async for best practices)
 async function AdKeywordsWrapper() {
@@ -54,29 +64,31 @@ async function AdKeywordsWrapper() {
   return <AdKeywordsInjector keywords={keywords} />;
 }
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
+export async function generateMetadata(): Promise<Metadata> {
+  const siteIconSrc = await resolveSiteIconSrc();
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
+  return {
+    title: siteConfig.title,
+    description: siteConfig.description,
+    icons: {
+      icon: siteIconSrc,
+    },
+  };
+}
 
-export const metadata: Metadata = {
-  title: siteConfig.title,
-  description: siteConfig.description,
-  icons: {
-    icon: '/icon.png',
-  },
-};
-
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const siteIconSrc = await resolveSiteIconSrc();
+  const runtimeFeatures = getRuntimeFeatures();
+  const videoTogetherScriptUrl =
+    process.env.VIDEOTOGETHER_SCRIPT_URL?.trim() || DEFAULT_VIDEOTOGETHER_SCRIPT_URL;
+  const videoTogetherSettingUrl = process.env.VIDEOTOGETHER_SETTING_URL?.trim();
+  const videoTogetherEnvEnabled = process.env.VIDEOTOGETHER_ENABLED !== 'false';
+  const vercelAnalyticsEnabled = shouldEnableVercelAnalytics();
+
   return (
     <html lang="zh-CN" suppressHydrationWarning>
       <head>
@@ -86,29 +98,50 @@ export default function RootLayout({
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
         <meta name="apple-mobile-web-app-title" content="KVideo" />
-        <link rel="apple-touch-icon" href="/icon.png" />
+        <link rel="apple-touch-icon" href={siteIconSrc} />
         {/* Theme Color (for browser address bar) */}
         <meta name="theme-color" content="#000000" />
         {/* Mobile viewport */}
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
       </head>
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
+        className="antialiased"
         suppressHydrationWarning
       >
-        <ThemeProvider>
-          <TVProvider>
-            <TVNavigationInitializer />
-            <PasswordGate hasAuth={!!(process.env.ADMIN_PASSWORD || process.env.ACCOUNTS || process.env.ACCESS_PASSWORD)}>
-              <AdKeywordsWrapper />
-              {children}
-              <BackToTop />
-              <ScrollPositionManager />
-            </PasswordGate>
-          </TVProvider>
-          <Analytics />
-          <ServiceWorkerRegister />
-        </ThemeProvider>
+        <SiteIconProvider iconSrc={siteIconSrc}>
+          <ThemeProvider>
+            <RuntimeFeaturesProvider initialFeatures={runtimeFeatures}>
+              <VideoTogetherController
+                envEnabled={videoTogetherEnvEnabled}
+                scriptUrl={videoTogetherScriptUrl}
+                settingUrl={videoTogetherSettingUrl}
+              />
+              <LocaleProvider />
+
+              <TVProvider>
+                <TVNavigationInitializer />
+                <PasswordGate hasAuth={!!(
+                  process.env.ADMIN_PASSWORD ||
+                  process.env.ACCOUNTS ||
+                  process.env.ACCESS_PASSWORD ||
+                  (
+                    process.env.AUTH_SECRET &&
+                    process.env.UPSTASH_REDIS_REST_URL &&
+                    process.env.UPSTASH_REDIS_REST_TOKEN
+                  )
+                )}>
+                  <AutoSync />
+                  <AdKeywordsWrapper />
+                  {children}
+                  <BackToTop />
+                  <ScrollPositionManager />
+                </PasswordGate>
+              </TVProvider>
+              {vercelAnalyticsEnabled ? <Analytics /> : null}
+              <ServiceWorkerRegister />
+            </RuntimeFeaturesProvider>
+          </ThemeProvider>
+        </SiteIconProvider>
 
         {/* ARIA Live Region for Screen Reader Announcements */}
         <div
@@ -152,70 +185,6 @@ export default function RootLayout({
             `,
           }}
         />
-        
-        {/* ================= 終極繁簡轉換 (底層網路與路由攔截) ================= */}
-        <script src="https://fastly.jsdelivr.net/npm/chinese-s2t@1.0.0/dist/chinese-s2t.js" />
-        <script dangerouslySetInnerHTML={{ __html: `
-          (function() {
-            function initS2T() {
-              if (typeof ChineseS2T === 'undefined') {
-                setTimeout(initS2T, 100);
-                return;
-              }
-
-              // 安全轉換網址編碼的函數
-              function convertUrl(url) {
-                if (!url || typeof url !== 'string') return url;
-                try {
-                  let decoded = decodeURI(url);
-                  let simplified = ChineseS2T.t2s(decoded);
-                  return encodeURI(simplified);
-                } catch(e) {
-                  return url;
-                }
-              }
-
-              // 1. 攔截底層 Fetch 請求 (解決 API 搜尋)
-              const originalFetch = window.fetch;
-              window.fetch = async function(...args) {
-                if (typeof args[0] === 'string') {
-                  args[0] = convertUrl(args[0]);
-                }
-                return originalFetch.apply(this, args);
-              };
-
-              // 2. 攔截舊版 XMLHttpRequest
-              const originalOpen = XMLHttpRequest.prototype.open;
-              XMLHttpRequest.prototype.open = function(method, url, ...rest) {
-                if (typeof url === 'string') {
-                  url = convertUrl(url);
-                }
-                return originalOpen.call(this, method, url, ...rest);
-              };
-
-              // 3. 攔截 Next.js 前端路由跳轉 (解決網址列變化)
-              const originalPushState = history.pushState;
-              history.pushState = function(state, unused, url) {
-                if (typeof url === 'string') {
-                  url = convertUrl(url);
-                }
-                return originalPushState.call(this, state, unused, url);
-              };
-
-              const originalReplaceState = history.replaceState;
-              history.replaceState = function(state, unused, url) {
-                if (typeof url === 'string') {
-                  url = convertUrl(url);
-                }
-                return originalReplaceState.call(this, state, unused, url);
-              };
-
-              console.log("🚀 [KVideo] 終極全局繁簡轉換 (底層攔截) 已啟動！");
-            }
-            
-            initS2T();
-          })();
-        ` }} />
       </body>
     </html>
   );

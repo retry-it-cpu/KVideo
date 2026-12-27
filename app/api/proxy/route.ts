@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { processM3u8Content } from '@/lib/utils/proxy-utils';
+import { filterM3u8Ad, type AdFilterMode } from '@/lib/utils/m3u8-utils';
 import { fetchWithRetry } from '@/lib/utils/fetch-with-retry';
+import { getRuntimeFeatures } from '@/lib/server/runtime-features';
 
 export const runtime = 'edge';
 
@@ -9,6 +11,18 @@ export const runtime = 'edge';
 // process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 
 export async function GET(request: NextRequest) {
+    const runtimeFeatures = getRuntimeFeatures();
+
+    if (!runtimeFeatures.mediaProxyEnabled) {
+        return NextResponse.json(
+            {
+                error: 'External media proxy is disabled on this deployment',
+                message: runtimeFeatures.restrictionSummary,
+            },
+            { status: 403 }
+        );
+    }
+
     const url = request.nextUrl.searchParams.get('url');
 
     if (!url) {
@@ -54,7 +68,15 @@ export async function GET(request: NextRequest) {
 
             // Verify it's actually M3U8 content (starts with #EXTM3U or #EXT-X-)
             if (text.trim().startsWith('#EXTM3U') || text.trim().startsWith('#EXT-X-')) {
-                const modifiedText = await processM3u8Content(text, url, request.nextUrl.origin);
+                const adFilterParam = request.nextUrl.searchParams.get('adFilter');
+                const adFilterMode: AdFilterMode | null =
+                    adFilterParam === 'keyword' || adFilterParam === 'heuristic' || adFilterParam === 'aggressive'
+                        ? adFilterParam
+                        : null;
+                const filteredText = adFilterMode
+                    ? filterM3u8Ad(text, url, adFilterMode)
+                    : text;
+                const modifiedText = await processM3u8Content(filteredText, url, request.nextUrl.origin);
 
                 return new NextResponse(modifiedText, {
                     status: response.status,

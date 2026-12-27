@@ -4,11 +4,32 @@
 
 import type { SortOption } from '@/lib/store/settings-store';
 import type { Video } from '@/lib/types';
+import { getQualityScore } from './quality';
 
 export function sortVideos(videos: Video[], sortBy: SortOption): Video[] {
   const sorted = [...videos];
 
   switch (sortBy) {
+    case 'quality-desc':
+      // Sort by quality score (highest first), then relevance, then latency
+      return sorted.sort((a, b) => {
+        const qualityA = getQualityScore(a);
+        const qualityB = getQualityScore(b);
+        if (qualityA !== qualityB) {
+          return qualityB - qualityA;
+        }
+
+        const scoreA = (a as any).relevanceScore || 0;
+        const scoreB = (b as any).relevanceScore || 0;
+        if (scoreA !== scoreB) {
+          return scoreB - scoreA;
+        }
+
+        const latencyA = a.latency || 99999;
+        const latencyB = b.latency || 99999;
+        return latencyA - latencyB;
+      });
+
     case 'relevance':
       // Sort by relevance score (highest first)
       return sorted.sort((a, b) => {
@@ -63,13 +84,19 @@ export function sortVideos(videos: Video[], sortBy: SortOption): Video[] {
 
     case 'default':
     default:
-      // Default: by relevance then latency
+      // Default: by relevance, then quality score, then latency
       return sorted.sort((a, b) => {
         const scoreA = (a as any).relevanceScore || 0;
         const scoreB = (b as any).relevanceScore || 0;
 
         if (scoreA !== scoreB) {
           return scoreB - scoreA;
+        }
+
+        const qualityA = getQualityScore(a);
+        const qualityB = getQualityScore(b);
+        if (qualityA !== qualityB) {
+          return qualityB - qualityA;
         }
 
         const latencyA = a.latency || 99999;
