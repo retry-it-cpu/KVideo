@@ -19,11 +19,14 @@ const ensureDefaultTag = (tags: Tag[]) => {
     return [DEFAULT_TAG, ...tags];
 };
 
+export type HomeContentType = 'movie' | 'tv' | 'anime';
+
 export function useTagManager() {
-    const [contentType, setContentType] = useState<'movie' | 'tv'>(() => {
+    const [contentType, setContentType] = useState<HomeContentType>(() => {
         if (typeof window === 'undefined') return 'movie';
         const saved = localStorage.getItem('kvideo_default_content_type');
-        return saved === 'tv' ? 'tv' : 'movie';
+        if (saved === 'tv' || saved === 'anime') return saved;
+        return 'movie';
     });
     const [selectedTag, setSelectedTag] = useState(DEFAULT_TAG.id);
     const [tags, setTags] = useState<Tag[]>([]);
@@ -41,6 +44,9 @@ export function useTagManager() {
 
     // Load custom tags or fetch from Douban
     useEffect(() => {
+        if (contentType === 'anime') {
+            return;
+        }
         const loadTags = async () => {
             const saved = localStorage.getItem(storageKey);
             if (saved) {

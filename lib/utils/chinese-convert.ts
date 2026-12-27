@@ -129,14 +129,17 @@ const REGIONAL_TITLE_ALIASES: Record<string, string> = {
 
 function getT2SConverter() {
   if (!t2sConverter) {
-    t2sConverter = OpenCC.Converter({ from: 'twp', to: 'cn' });
+    // Use pure character conversion ('tw' -> 'cn') so movie/anime titles containing
+    // words like '文字' (e.g. '頭文字D') are never altered into IT terms ('文本').
+    // Regional title differences are handled explicitly by REGIONAL_TITLE_ALIASES.
+    t2sConverter = OpenCC.Converter({ from: 'tw', to: 'cn' });
   }
   return t2sConverter;
 }
 
 function getS2TConverter() {
   if (!s2tConverter) {
-    s2tConverter = OpenCC.Converter({ from: 'cn', to: 'twp' });
+    s2tConverter = OpenCC.Converter({ from: 'cn', to: 'tw' });
   }
   return s2tConverter;
 }

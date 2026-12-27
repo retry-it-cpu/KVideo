@@ -17,15 +17,18 @@ import type { Video } from '../lib/types';
 
 test('Traditional Chinese search queries convert and resolve regional movie/anime aliases', () => {
   assert.equal(traditionalToSimplified('進擊的巨人'), '进击的巨人');
-  assert.equal(simplifiedToTraditional('视频搜索设置'), '影片搜尋設定');
+  assert.equal(traditionalToSimplified('頭文字d'), '头文字d');
+  assert.equal(traditionalToSimplified('頭文字D'), '头文字D');
+  assert.equal(simplifiedToTraditional('视频搜索设置'), '視頻搜索設置');
   assert.deepEqual(resolveSearchQueries('神隱少女'), ['千与千寻', '神隐少女']);
-  assert.deepEqual(resolveSearchQueries('駭客任務'), ['黑客帝国', '黑客任务']);
+  assert.deepEqual(resolveSearchQueries('駭客任務'), ['黑客帝国', '骇客任务']);
   assert.equal(getPrimarySearchQuery('玩命關頭9'), '速度与激情9');
   assert.equal(getPrimarySearchQuery('航海王'), '海贼王');
 });
 
 test('hasMinimumMatch matches Traditional queries against Simplified titles and 1-char queries', () => {
   assert.equal(hasMinimumMatch('进击的巨人 最终季', '進擊的巨人'), true);
+  assert.equal(hasMinimumMatch('头文字D第一季', '頭文字d'), true);
   assert.equal(hasMinimumMatch('无间道', '無間道'), true);
   assert.equal(hasMinimumMatch('千与千寻', '神隱少女'), true);
   assert.equal(hasMinimumMatch('速度与激情9', '玩命關頭9'), true);

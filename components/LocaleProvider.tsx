@@ -8,6 +8,7 @@
 
 import { useEffect, useState } from 'react';
 import { settingsStore, type LocaleOption } from '@/lib/store/settings-store';
+import { simplifiedToTraditional } from '@/lib/utils/chinese-convert';
 
 const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'CODE', 'PRE', 'TEXTAREA']);
 const CONVERTIBLE_ATTRS = ['placeholder', 'title', 'aria-label'] as const;
@@ -141,78 +142,73 @@ export function LocaleProvider() {
     const pendingNodes = new Set<Node>();
     let originalDocumentTitle: string | null = null;
 
-    (async () => {
-      try {
-        const OpenCC = await import('opencc-js');
+    try {
+      const converter = simplifiedToTraditional;
+      document.documentElement.lang = 'zh-TW';
+
+      if (document.title) {
+        originalDocumentTitle = document.title;
+        document.title = converter(document.title);
+      }
+
+      const flushPending = () => {
+        rafId = null;
         if (cancelled) return;
-
-        const converter = OpenCC.Converter({ from: 'cn', to: 'twp' });
-        document.documentElement.lang = 'zh-TW';
-
-        if (document.title) {
-          originalDocumentTitle = document.title;
-          document.title = converter(document.title);
-        }
-
-        const flushPending = () => {
-          rafId = null;
-          if (cancelled) return;
-          // Temporarily pause observer to prevent self-triggered loops
-          observer?.disconnect();
-          pendingNodes.forEach((node) => {
-            if (node.isConnected) {
-              convertNodeTree(node, converter);
-            }
-          });
-          pendingNodes.clear();
-          if (observer && document.body) {
-            observer.observe(document.body, {
-              childList: true,
-              subtree: true,
-              characterData: true,
-            });
-          }
-        };
-
-        const scheduleNode = (node: Node) => {
-          pendingNodes.add(node);
-          if (rafId === null) {
-            rafId = window.requestAnimationFrame(flushPending);
-          }
-        };
-
-        // Initial conversion of existing DOM
-        if (document.body) {
-          convertNodeTree(document.body, converter);
-        }
-
-        // Watch dynamic updates (streaming search results, modals, player metadata)
-        observer = new MutationObserver((mutations) => {
-          for (const mutation of mutations) {
-            if (mutation.type === 'characterData') {
-              // When React updates an existing text node directly, refresh stored original
-              const textNode = mutation.target as Text;
-              if (textNode.nodeValue !== null) {
-                originalTextMap.set(textNode, textNode.nodeValue);
-              }
-              scheduleNode(textNode);
-            } else if (mutation.type === 'childList') {
-              mutation.addedNodes.forEach((added) => scheduleNode(added));
-            }
+        // Temporarily pause observer to prevent self-triggered loops
+        observer?.disconnect();
+        pendingNodes.forEach((node) => {
+          if (node.isConnected) {
+            convertNodeTree(node, converter);
           }
         });
-
-        if (document.body) {
+        pendingNodes.clear();
+        if (observer && document.body) {
           observer.observe(document.body, {
             childList: true,
             subtree: true,
             characterData: true,
           });
         }
-      } catch (err) {
-        console.warn('[LocaleProvider] Failed to load opencc-js:', err);
+      };
+
+      const scheduleNode = (node: Node) => {
+        pendingNodes.add(node);
+        if (rafId === null) {
+          rafId = window.requestAnimationFrame(flushPending);
+        }
+      };
+
+      // Initial conversion of existing DOM
+      if (document.body) {
+        convertNodeTree(document.body, converter);
       }
-    })();
+
+      // Watch dynamic updates (streaming search results, modals, player metadata)
+      observer = new MutationObserver((mutations) => {
+        for (const mutation of mutations) {
+          if (mutation.type === 'characterData') {
+            // When React updates an existing text node directly, refresh stored original
+            const textNode = mutation.target as Text;
+            if (textNode.nodeValue !== null) {
+              originalTextMap.set(textNode, textNode.nodeValue);
+            }
+            scheduleNode(textNode);
+          } else if (mutation.type === 'childList') {
+            mutation.addedNodes.forEach((added) => scheduleNode(added));
+          }
+        }
+      });
+
+      if (document.body) {
+        observer.observe(document.body, {
+          childList: true,
+          subtree: true,
+          characterData: true,
+        });
+      }
+    } catch (err) {
+      console.warn('[LocaleProvider] Failed to apply zh-TW conversion:', err);
+    }
 
     return () => {
       cancelled = true;

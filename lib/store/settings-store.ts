@@ -232,7 +232,7 @@ export const settingsStore = {
       const validSubscriptions = mergedSubscriptions.filter((s: any) => s && s.id && s.name && s.url);
 
       // If upgrading from a previous version where DEFAULT_SOURCES was empty, auto-seed curated defaults
-      const validSources = (parsedSources.length === 0 && validSubscriptions.length === 0)
+      const validSources = parsedSources.length === 0
         ? getDefaultSources()
         : parsedSources;
 

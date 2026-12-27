@@ -11,14 +11,14 @@ interface DoubanMovie {
 
 const PAGE_LIMIT = 20;
 
-export function usePopularMovies(selectedTag: string, tags: any[], contentType: 'movie' | 'tv' = 'movie') {
+export function usePopularMovies(selectedTag: string, tags: any[], contentType: 'movie' | 'tv' | 'anime' = 'movie') {
     const [movies, setMovies] = useState<DoubanMovie[]>([]);
     const [loading, setLoading] = useState(false);
     const [hasMore, setHasMore] = useState(true);
     const [page, setPage] = useState(0);
 
     const loadMovies = useCallback(async (tag: string, pageStart: number, append = false) => {
-        if (loading) return;
+        if (loading || contentType === 'anime' || !tag) return;
 
         setLoading(true);
         try {
@@ -43,6 +43,7 @@ export function usePopularMovies(selectedTag: string, tags: any[], contentType: 
     }, [loading, tags, contentType]);
 
     useEffect(() => {
+        if (contentType === 'anime' || !selectedTag) return;
         setPage(0);
         setMovies([]);
         setHasMore(true);
