@@ -1,20 +1,17 @@
 /**
- * Real-time 3-Pass Multi-FBO 2K/4K GPU Video Super-Resolution Engine (WebGL2 / WebGL1)
+ * Real-time Multi-Pass GPU Video Quality Enhancer (WebGL2 / WebGL1)
  *
- * Pipeline:
+ * Designed for artifact-free enhancement on devices without hardware RTX VSR:
  *   Pass 1 (Native Resolution FBO):
- *     - Edge-aware compression deblocking (reduces low-bitrate H.264 panning macroblocks)
- *     - Pre-upscale adaptive unsharp deblur
- *     - Anime4K Pass-1 dark-line thinning (in anime / anime_strong modes)
+ *     - Gentle gradient-aware debanding (smooths 8-bit H.264 color banding on dark walls/skies
+ *       WITHOUT blurring fine details or creating watercolor patches)
+ *   Pass 2 (Target Display Resolution FBO):
+ *     - 16-tap (4x4) Anti-Ringing Catmull-Rom Bicubic upscaler (clean, halo-free 2K/4K scaling)
+ *   Pass 3 (Screen Output):
+ *     - Edge-gated AMD FidelityFX CAS (ONLY sharpens real edges, leaving flat gradients smooth)
  *
- *   Pass 2 (Full 2K/4K Target Resolution FBO):
- *     - True 16-tap (4x4) Catmull-Rom Bicubic upscaling with local min/max anti-ringing clamp
- *     - Eliminates blurry hardware bilinear stretch on 2K (2560x1440) and 4K displays
- *
- *   Pass 3 (Full 2K/4K Screen Output):
- *     - High-resolution Anime4K gradient line reconstruction & darkening on the 2K pixel grid
- *     - Dual-radius AMD FidelityFX CAS (fine 1px + medium 2.2px structure clarity for panning motion)
- *     - Perceptual vibrance & optional Cinema HDR dynamic contrast
+ * Note: Users with NVIDIA RTX GPUs (RTX VSR) or Edge VSR should keep mode set to 'off'
+ * so the native <video> swapchain passes directly to the GPU's hardware AI upscaler.
  */
 
 import type { VideoEnhanceMode } from '@/lib/store/settings-store';
@@ -29,33 +26,27 @@ export interface VideoEnhanceOption {
 export const VIDEO_ENHANCE_OPTIONS: VideoEnhanceOption[] = [
   {
     mode: 'off',
-    label: '关闭 (原画)',
+    label: '关闭 (原画 / RTX显卡AI直通)',
     shortBadge: '',
-    description: '原始画质输出，不占用额外 GPU',
-  },
-  {
-    mode: 'anime',
-    label: '动画超清 2K (Anime4K)',
-    shortBadge: 'AI 动画2K',
-    description: '3通道 2K 超分 + Anime4K 线条重建 + 降噪，适合新番动画',
-  },
-  {
-    mode: 'anime_strong',
-    label: '动画极致去糊 2K+',
-    shortBadge: 'AI 极致2K+',
-    description: '强效去动态模糊 + 双重线条锐化，专治低码率大场景发糊',
+    description: '原始视频直通，使用 NVIDIA RTX VSR / Edge 硬件AI 时请保持此项',
   },
   {
     mode: 'cinema',
-    label: '影视超清 2K (CAS)',
-    shortBadge: 'AI 影视2K',
-    description: '16点抗振铃 2K 升频 + 双尺度 CAS 锐化，适合电影与剧集',
+    label: '轻度超清 (去色带 + CAS)',
+    shortBadge: '轻度超清',
+    description: '温和去压缩色带 + 边缘自适应锐化，不破坏画面质感',
+  },
+  {
+    mode: 'anime',
+    label: '2D动画线稿锐化',
+    shortBadge: '2D线稿锐化',
+    description: '仅针对 2D 平面动画清晰线稿增强（3D动画或RTX显卡请保持关闭）',
   },
   {
     mode: 'vivid',
-    label: '影院 2K HDR',
-    shortBadge: 'AI 影院HDR',
-    description: '2K 超清升频 + 电影级动态对比与暗部提亮',
+    label: '影院色彩增强',
+    shortBadge: '影院色彩',
+    description: '温和锐化 + 自然色彩与暗部层次提升',
   },
 ];
 
@@ -65,14 +56,7 @@ export function getVideoEnhanceBadge(mode: VideoEnhanceMode): string {
 
 const MAX_ENHANCE_WIDTH = 3840;
 const MAX_ENHANCE_HEIGHT = 2160;
-const MIN_2K_TARGET_WIDTH = 2560;
-const MIN_2K_TARGET_HEIGHT = 1440;
 
-/**
- * Compute optimal WebGL backing canvas dimensions matching the video's aspect ratio.
- * Allows up to 4x upscale (capped at 4K) so even 608p/720p streams render cleanly
- * at native 2K (2560x1440) without browser CSS bilinear blurring.
- */
 export function computeEnhancerCanvasSize(
   videoWidth: number,
   videoHeight: number,
@@ -102,18 +86,8 @@ export function computeEnhancerCanvasSize(
       targetWidth = Math.max(videoWidth, physicalW);
       targetHeight = targetWidth / aspect;
     }
-  } else {
-    // Default to crisp 2K backing target if display metrics aren't ready yet
-    if (aspect >= 1) {
-      targetWidth = Math.max(videoWidth, MIN_2K_TARGET_WIDTH);
-      targetHeight = targetWidth / aspect;
-    } else {
-      targetHeight = Math.max(videoHeight, MIN_2K_TARGET_HEIGHT);
-      targetWidth = targetHeight * aspect;
-    }
   }
 
-  // Allow up to 4x source upscale (handles 1080x608 -> 2560x1440 cleanly), capped at 4K
   const maxWidth = Math.min(MAX_ENHANCE_WIDTH, Math.round(videoWidth * 4));
   const maxHeight = Math.min(MAX_ENHANCE_HEIGHT, Math.round(videoHeight * 4));
 
@@ -138,10 +112,8 @@ export function modeToShaderUniform(mode: VideoEnhanceMode): number {
       return 1;
     case 'anime':
       return 2;
-    case 'anime_strong':
-      return 3;
     case 'vivid':
-      return 4;
+      return 3;
     default:
       return 0;
   }
@@ -158,92 +130,39 @@ void main() {
 }
 `;
 
-// PASS 1: Native-resolution compression restore, deblocking, pre-deblur & Anime4K line thinning
-const PASS1_RESTORE_FRAGMENT = `
+// PASS 1: Gentle thresholded debanding (only smooths tiny 8-bit quantization steps < 0.025,
+// strictly preserves all real textures, edges, and fine 3D details)
+const PASS1_DEBAND_FRAGMENT = `
 precision highp float;
 
 uniform sampler2D u_texture;
 uniform vec2 u_texelSize;
-uniform int u_mode; // 1=cinema, 2=anime, 3=anime_strong, 4=vivid
 varying vec2 v_texCoord;
 
-float luma(vec3 c) {
-  return dot(c, vec3(0.299, 0.587, 0.114));
-}
-
 void main() {
-  vec2 dx = vec2(u_texelSize.x, 0.0);
-  vec2 dy = vec2(0.0, u_texelSize.y);
+  vec3 c = texture2D(u_texture, v_texCoord).rgb;
 
-  vec3 mc = texture2D(u_texture, v_texCoord).rgb;
-  vec3 tc = texture2D(u_texture, v_texCoord - dy).rgb;
-  vec3 bc = texture2D(u_texture, v_texCoord + dy).rgb;
-  vec3 ml = texture2D(u_texture, v_texCoord - dx).rgb;
-  vec3 mr = texture2D(u_texture, v_texCoord + dx).rgb;
-  vec3 tl = texture2D(u_texture, v_texCoord - dx - dy).rgb;
-  vec3 tr = texture2D(u_texture, v_texCoord + dx - dy).rgb;
-  vec3 bl = texture2D(u_texture, v_texCoord - dx + dy).rgb;
-  vec3 br = texture2D(u_texture, v_texCoord + dx + dy).rgb;
+  // Sample 4 symmetric neighbors at 2px radius (f3kdb-style banding smoothing)
+  vec2 r = u_texelSize * 2.0;
+  vec3 n1 = texture2D(u_texture, v_texCoord + vec2( r.x,  r.y)).rgb;
+  vec3 n2 = texture2D(u_texture, v_texCoord + vec2(-r.x,  r.y)).rgb;
+  vec3 n3 = texture2D(u_texture, v_texCoord + vec2( r.x, -r.y)).rgb;
+  vec3 n4 = texture2D(u_texture, v_texCoord + vec2(-r.x, -r.y)).rgb;
 
-  float lmc = luma(mc);
-  float ltc = luma(tc); float lbc = luma(bc); float lml = luma(ml); float lmr = luma(mr);
-  float ltl = luma(tl); float ltr = luma(tr); float lbl = luma(bl); float lbr = luma(br);
+  vec3 avg = (n1 + n2 + n3 + n4) * 0.25;
+  vec3 maxDiff = max(max(abs(n1 - c), abs(n2 - c)), max(abs(n3 - c), abs(n4 - c)));
+  float peakDiff = max(maxDiff.r, max(maxDiff.g, maxDiff.b));
 
-  // Sobel gradient for edge preservation
-  float gx = -ltl - 2.0 * lml - lbl + ltr + 2.0 * lmr + lbr;
-  float gy = -ltl - 2.0 * ltc - ltr + lbl + 2.0 * lbc + lbr;
-  float grad = clamp(sqrt(gx * gx + gy * gy), 0.0, 1.0);
+  // Only blend when ALL 4 neighbors are within 8-bit banding threshold (~6/255 = 0.024)
+  // Real details and edges have peakDiff >> 0.024 and stay 100% untouched.
+  float debandMask = 1.0 - smoothstep(0.010, 0.026, peakDiff);
+  vec3 outColor = mix(c, avg, debandMask * 0.55);
 
-  // 1. Edge-preserving bilateral deblock (suppresses H.264 panning macroblocks & banding)
-  float sigma = (u_mode == 2 || u_mode == 3) ? 0.055 : 0.032;
-  float wtc = exp(-abs(ltc - lmc) / sigma);
-  float wbc = exp(-abs(lbc - lmc) / sigma);
-  float wml = exp(-abs(lml - lmc) / sigma);
-  float wmr = exp(-abs(lmr - lmc) / sigma);
-  float wtl = exp(-abs(ltl - lmc) / sigma) * 0.5;
-  float wtr = exp(-abs(ltr - lmc) / sigma) * 0.5;
-  float wbl = exp(-abs(lbl - lmc) / sigma) * 0.5;
-  float wbr = exp(-abs(lbr - lmc) / sigma) * 0.5;
-  float wSum = 2.0 + wtc + wbc + wml + wmr + wtl + wtr + wbl + wbr;
-  vec3 denoised = (mc * 2.0 + tc * wtc + bc * wbc + ml * wml + mr * wmr +
-                   tl * wtl + tr * wtr + bl * wbl + br * wbr) / wSum;
-
-  // Keep strong real edges untouched by deblock
-  vec3 base = mix(denoised, mc, smoothstep(0.06, 0.24, grad));
-
-  // 2. Pre-upscale adaptive deblur (restores compressed panning softness before 2K upscale)
-  vec3 blurAvg = (tc + bc + ml + mr) * 0.25;
-  vec3 minN = min(min(min(tc, bc), min(ml, mr)), mc);
-  vec3 maxN = max(max(max(tc, bc), max(ml, mr)), mc);
-  float deblurAmount = (u_mode == 3) ? 0.52 : (u_mode == 2 ? 0.34 : 0.25);
-  vec3 deblurred = clamp(base + (base - blurAvg) * deblurAmount, minN * 0.96, maxN * 1.04);
-
-  if (u_mode == 2 || u_mode == 3) {
-    // 3. Anime4K Pass-1 Dark Line Thinning & Anti-Blur at native pixel grid:
-    // If center is darker than opposing neighbors, shrink thick compressed ink borders
-    vec3 min3 = min(minN, min(min(tl, tr), min(bl, br)));
-    vec3 max3 = max(maxN, max(max(tl, tr), max(bl, br)));
-    float localContrast = luma(max3) - luma(min3);
-    float darkLineMask = smoothstep(0.06, 0.26, localContrast) * smoothstep(0.55, 0.12, luma(min3));
-
-    // Push blurred halo pixels adjacent to dark ink lines sharply toward lighter cel interior
-    // while keeping core dark lines crisp and deep
-    float centerIsDarkCore = smoothstep(0.12, 0.02, lmc - luma(min3));
-    float thinStrength = (u_mode == 3) ? 0.42 : 0.28;
-    float darkenStrength = (u_mode == 3) ? 0.22 : 0.12;
-
-    // Slightly tighten blurry edges near lines
-    vec3 thinned = mix(deblurred, maxN, (1.0 - centerIsDarkCore) * darkLineMask * thinStrength * smoothstep(0.08, 0.30, grad));
-    thinned = mix(thinned, min3, centerIsDarkCore * darkLineMask * darkenStrength);
-    gl_FragColor = vec4(clamp(thinned, 0.0, 1.0), 1.0);
-    return;
-  }
-
-  gl_FragColor = vec4(clamp(deblurred, 0.0, 1.0), 1.0);
+  gl_FragColor = vec4(clamp(outColor, 0.0, 1.0), 1.0);
 }
 `;
 
-// PASS 2: True 16-tap (4x4) Anti-Ringing Catmull-Rom Bicubic Upscaler into 2K/4K FBO
+// PASS 2: True 16-tap (4x4) Anti-Ringing Catmull-Rom Bicubic Upscaler into Target FBO
 const PASS2_BICUBIC_UPSCALE_FRAGMENT = `
 precision highp float;
 
@@ -252,7 +171,6 @@ uniform vec2 u_srcSize;
 uniform vec2 u_srcTexelSize;
 varying vec2 v_texCoord;
 
-// Catmull-Rom cubic spline weights (B=0, C=0.5) - sharp edge reconstruction
 vec4 cubicWeights(float x) {
   float x2 = x * x;
   float x3 = x2 * x;
@@ -271,11 +189,8 @@ void main() {
 
   vec4 wx = cubicWeights(f.x);
   vec4 wy = cubicWeights(f.y);
-
   vec2 uv0 = (base - 0.5) * u_srcTexelSize;
 
-  vec3 sum = vec3(0.0);
-  // Track inner 2x2 neighborhood min/max for anti-ringing clamping (madVR/MPV style)
   vec3 c11 = texture2D(u_texture, uv0 + vec2(1.0, 1.0) * u_srcTexelSize).rgb;
   vec3 c21 = texture2D(u_texture, uv0 + vec2(2.0, 1.0) * u_srcTexelSize).rgb;
   vec3 c12 = texture2D(u_texture, uv0 + vec2(1.0, 2.0) * u_srcTexelSize).rgb;
@@ -283,7 +198,7 @@ void main() {
   vec3 min2x2 = min(min(c11, c21), min(c12, c22));
   vec3 max2x2 = max(max(c11, c21), max(c12, c22));
 
-  // Unrolled 4x4 Catmull-Rom taps for WebGL1 & WebGL2 compatibility
+  vec3 sum = vec3(0.0);
   for (int j = 0; j < 4; j++) {
     float fy = float(j);
     float wj = (j == 0) ? wy.x : (j == 1 ? wy.y : (j == 2 ? wy.z : wy.w));
@@ -295,21 +210,21 @@ void main() {
     sum += row * wj;
   }
 
-  // Anti-ringing clamp prevents dark/white halos around sharp anime line-art
+  // Strict anti-ringing clamp prevents dark/white halos completely
   vec3 clamped = clamp(sum, min2x2, max2x2);
-  vec3 finalColor = mix(sum, clamped, 0.78);
+  vec3 finalColor = mix(sum, clamped, 0.90);
 
   gl_FragColor = vec4(clamp(finalColor, 0.0, 1.0), 1.0);
 }
 `;
 
-// PASS 3: High-Resolution 2K Line Reconstruction + Dual-Radius AMD CAS + Color/HDR Finish
+// PASS 3: Edge-gated AMD CAS (never amplifies flat-area compression noise or banding)
 const PASS3_REFINE_FRAGMENT = `
 precision highp float;
 
 uniform sampler2D u_texture;
-uniform vec2 u_texelSize; // 1.0 / target2KWidth, 1.0 / target2KHeight
-uniform int u_mode; // 1=cinema, 2=anime, 3=anime_strong, 4=vivid
+uniform vec2 u_texelSize;
+uniform int u_mode; // 1=cinema, 2=anime, 3=vivid
 varying vec2 v_texCoord;
 
 float luma(vec3 c) {
@@ -323,100 +238,54 @@ vec3 applyVibrance(vec3 color, float amount) {
   return mix(color, vec3(mx), amt);
 }
 
-// AMD FidelityFX Contrast Adaptive Sharpening (CAS)
-vec3 applyCAS(vec3 c, vec3 n, vec3 s, vec3 w, vec3 e, float sharpness) {
+vec3 applyEdgeGatedCAS(vec3 c, vec3 n, vec3 s, vec3 w, vec3 e, float sharpness, float edgeFloor) {
   vec3 minRGB = min(min(min(n, s), min(w, e)), c);
   vec3 maxRGB = max(max(max(n, s), max(w, e)), c);
+  float localSpan = luma(maxRGB - minRGB);
+
+  // Gate sharpening OFF on flat/noisy gradients so H.264 banding is NEVER amplified
+  float edgeGate = smoothstep(edgeFloor, edgeFloor + 0.08, localSpan);
+
   vec3 rcpMaxRGB = 1.0 / max(maxRGB, vec3(0.0001));
-  vec3 ampRGB = clamp(min(minRGB, 2.0 - maxRGB) * rcpMaxRGB, 0.0, 1.0);
-  ampRGB = sqrt(ampRGB);
-  float peak = -1.0 / mix(8.0, 4.6, sharpness);
+  vec3 ampRGB = sqrt(clamp(min(minRGB, 2.0 - maxRGB) * rcpMaxRGB, 0.0, 1.0));
+  float peak = -1.0 / mix(8.0, 5.2, sharpness);
   vec3 weight = ampRGB * peak;
   vec3 rcpWeight = 1.0 / (1.0 + 4.0 * weight);
-  return clamp(((n + s + w + e) * weight + c) * rcpWeight, 0.0, 1.0);
+  vec3 sharpened = clamp(((n + s + w + e) * weight + c) * rcpWeight, 0.0, 1.0);
+  return mix(c, sharpened, edgeGate);
 }
 
 void main() {
   vec2 dx = vec2(u_texelSize.x, 0.0);
   vec2 dy = vec2(0.0, u_texelSize.y);
 
-  // Fine 2K 1px neighborhood
   vec3 mc = texture2D(u_texture, v_texCoord).rgb;
   vec3 tc = texture2D(u_texture, v_texCoord - dy).rgb;
   vec3 bc = texture2D(u_texture, v_texCoord + dy).rgb;
   vec3 ml = texture2D(u_texture, v_texCoord - dx).rgb;
   vec3 mr = texture2D(u_texture, v_texCoord + dx).rgb;
 
-  // Medium 2K 2.2px neighborhood (specifically combats panning/compression softness on 2K monitors)
-  vec2 dx2 = dx * 2.2;
-  vec2 dy2 = dy * 2.2;
-  vec3 tc2 = texture2D(u_texture, v_texCoord - dy2).rgb;
-  vec3 bc2 = texture2D(u_texture, v_texCoord + dy2).rgb;
-  vec3 ml2 = texture2D(u_texture, v_texCoord - dx2).rgb;
-  vec3 mr2 = texture2D(u_texture, v_texCoord + dx2).rgb;
-
   if (u_mode == 1) {
-    // Cinema 2K: Dual-radius CAS + clean micro-contrast
-    vec3 med = applyCAS(mc, tc2, bc2, ml2, mr2, 0.45);
-    vec3 fine = applyCAS(med, tc, bc, ml, mr, 0.78);
-    fine = mix(fine, smoothstep(0.0, 1.0, fine), 0.10);
-    fine = applyVibrance(fine, 0.08);
-    gl_FragColor = vec4(clamp(fine, 0.0, 1.0), 1.0);
+    // Gentle cinema clarity: edge-gated CAS only
+    vec3 color = applyEdgeGatedCAS(mc, tc, bc, ml, mr, 0.45, 0.035);
+    gl_FragColor = vec4(color, 1.0);
     return;
   }
 
-  if (u_mode == 2 || u_mode == 3) {
-    // Anime4K 2K High-Res Line Reconstruction + Dual-Radius CAS
-    vec3 tl = texture2D(u_texture, v_texCoord - dx - dy).rgb;
-    vec3 tr = texture2D(u_texture, v_texCoord + dx - dy).rgb;
-    vec3 bl = texture2D(u_texture, v_texCoord - dx + dy).rgb;
-    vec3 br = texture2D(u_texture, v_texCoord + dx + dy).rgb;
-
-    float ltl = luma(tl); float ltc = luma(tc); float ltr = luma(tr);
-    float lml = luma(ml); float lmc = luma(mc); float lmr = luma(mr);
-    float lbl = luma(bl); float lbc = luma(bc); float lbr = luma(br);
-
-    float gx = -ltl - 2.0 * lml - lbl + ltr + 2.0 * lmr + lbr;
-    float gy = -ltl - 2.0 * ltc - ltr + lbl + 2.0 * lbc + lbr;
-    float grad = clamp(sqrt(gx * gx + gy * gy), 0.0, 1.0);
-
-    // 2K Dark-Line Push & Crisp Reconstruction
-    vec3 minN = min(min(min(tc, bc), min(ml, mr)), min(min(tl, tr), min(bl, br)));
-    vec3 maxN = max(max(max(tc, bc), max(ml, mr)), max(max(tl, tr), max(bl, br)));
-    float contrast = luma(maxN) - luma(minN);
-    float isInkEdge = smoothstep(0.05, 0.25, contrast) * smoothstep(0.55, 0.12, luma(minN));
-
-    // Anime4K high-res edge tightening: snap blurred edge pixels toward darkest ink or clean cel
-    float pushStrength = (u_mode == 3) ? 0.52 : 0.32;
-    vec3 pushed = mix(
-      mc,
-      minN,
-      clamp(grad * isInkEdge * pushStrength * smoothstep(0.02, 0.18, lmc - luma(minN)), 0.0, 0.48)
-    );
-
-    // Medium-radius CAS restores clarity during large camera pans
-    float medSharp = (u_mode == 3) ? 0.72 : 0.42;
-    float fineSharp = (u_mode == 3) ? 0.96 : 0.85;
-    vec3 med = applyCAS(pushed, tc2, bc2, ml2, mr2, medSharp);
-    vec3 sharp = applyCAS(med, tc, bc, ml, mr, fineSharp);
-
-    // Slight anime line crispness & clean vibrance
-    sharp = mix(sharp, smoothstep(0.0, 1.0, sharp), u_mode == 3 ? 0.14 : 0.08);
-    sharp = applyVibrance(sharp, u_mode == 3 ? 0.16 : 0.12);
-
-    gl_FragColor = vec4(clamp(sharp, 0.0, 1.0), 1.0);
+  if (u_mode == 2) {
+    // 2D anime line-art sharpening: higher edge threshold so gradients stay silky smooth
+    vec3 color = applyEdgeGatedCAS(mc, tc, bc, ml, mr, 0.65, 0.055);
+    color = applyVibrance(color, 0.08);
+    gl_FragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
     return;
   }
 
-  if (u_mode == 4) {
-    // Cinema 2K HDR: Dual-radius CAS + shadow lift + filmic S-curve + rich vibrance
-    vec3 med = applyCAS(mc, tc2, bc2, ml2, mr2, 0.55);
-    vec3 color = applyCAS(med, tc, bc, ml, mr, 0.84);
+  if (u_mode == 3) {
+    // Cinema vivid color + mild edge-gated CAS
+    vec3 color = applyEdgeGatedCAS(mc, tc, bc, ml, mr, 0.42, 0.035);
     float y = luma(color);
-    float shadowLift = (1.0 - smoothstep(0.0, 0.35, y)) * 0.048;
-    color = color + vec3(shadowLift);
-    color = mix(color, smoothstep(0.0, 1.0, color), 0.24);
-    color = applyVibrance(color, 0.22);
+    color = color + vec3((1.0 - smoothstep(0.0, 0.30, y)) * 0.025);
+    color = applyVibrance(color, 0.16);
     gl_FragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
     return;
   }
@@ -445,8 +314,7 @@ export class WebGLVideoEnhancer {
   private texCoordNormalBuffer: WebGLBuffer;
   private destroyed = false;
 
-  // Cached uniform & attribute locations
-  private p1: { aPos: number; aTex: number; uTexel: WebGLUniformLocation | null; uMode: WebGLUniformLocation | null };
+  private p1: { aPos: number; aTex: number; uTexel: WebGLUniformLocation | null };
   private p2: { aPos: number; aTex: number; uSrcSize: WebGLUniformLocation | null; uSrcTexel: WebGLUniformLocation | null };
   private p3: { aPos: number; aTex: number; uTexel: WebGLUniformLocation | null; uMode: WebGLUniformLocation | null };
 
@@ -469,7 +337,7 @@ export class WebGLVideoEnhancer {
     }
     this.gl = gl;
 
-    this.pass1Program = this.createProgram(VERTEX_SHADER_SOURCE, PASS1_RESTORE_FRAGMENT);
+    this.pass1Program = this.createProgram(VERTEX_SHADER_SOURCE, PASS1_DEBAND_FRAGMENT);
     this.pass2Program = this.createProgram(VERTEX_SHADER_SOURCE, PASS2_BICUBIC_UPSCALE_FRAGMENT);
     this.pass3Program = this.createProgram(VERTEX_SHADER_SOURCE, PASS3_REFINE_FRAGMENT);
 
@@ -477,7 +345,6 @@ export class WebGLVideoEnhancer {
       aPos: gl.getAttribLocation(this.pass1Program, 'a_position'),
       aTex: gl.getAttribLocation(this.pass1Program, 'a_texCoord'),
       uTexel: gl.getUniformLocation(this.pass1Program, 'u_texelSize'),
-      uMode: gl.getUniformLocation(this.pass1Program, 'u_mode'),
     };
     this.p2 = {
       aPos: gl.getAttribLocation(this.pass2Program, 'a_position'),
@@ -507,7 +374,6 @@ export class WebGLVideoEnhancer {
       gl.STATIC_DRAW
     );
 
-    // Flipped Y for sampling HTMLVideoElement in Pass 1 -> FBO
     this.texCoordFlipBuffer = texCoordFlipBuffer;
     gl.bindBuffer(gl.ARRAY_BUFFER, texCoordFlipBuffer);
     gl.bufferData(
@@ -516,7 +382,6 @@ export class WebGLVideoEnhancer {
       gl.STATIC_DRAW
     );
 
-    // Standard Y for FBO -> FBO and FBO -> Screen
     this.texCoordNormalBuffer = texCoordNormalBuffer;
     gl.bindBuffer(gl.ARRAY_BUFFER, texCoordNormalBuffer);
     gl.bufferData(
@@ -632,25 +497,22 @@ export class WebGLVideoEnhancer {
 
     const modeId = modeToShaderUniform(mode);
 
-    // Ensure intermediate FBOs exist at exact native & 2K/4K target resolutions
     this.nativeTarget = this.ensureRenderTarget(this.nativeTarget, srcW, srcH);
     this.hiResTarget = this.ensureRenderTarget(this.hiResTarget, outW, outH);
 
-    // Upload current video frame to source texture (may throw SecurityError on non-CORS direct MP4)
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.sourceTexture);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
 
-    // --- PASS 1: Native-res Compression Restore / Deblock / Anime Line Thinning ---
+    // Pass 1: Gentle thresholded debanding at native resolution
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.nativeTarget.fbo);
     gl.viewport(0, 0, srcW, srcH);
     gl.useProgram(this.pass1Program);
     this.bindQuad(this.p1.aPos, this.p1.aTex, this.texCoordNormalBuffer);
     if (this.p1.uTexel) gl.uniform2f(this.p1.uTexel, 1.0 / srcW, 1.0 / srcH);
-    if (this.p1.uMode) gl.uniform1i(this.p1.uMode, modeId);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
 
-    // --- PASS 2: 16-tap Anti-Ringing Catmull-Rom Bicubic 2K/4K Super-Resolution Upscale ---
+    // Pass 2: 16-tap anti-ringing Catmull-Rom bicubic upscale
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.hiResTarget.fbo);
     gl.viewport(0, 0, outW, outH);
     gl.useProgram(this.pass2Program);
@@ -660,8 +522,7 @@ export class WebGLVideoEnhancer {
     if (this.p2.uSrcTexel) gl.uniform2f(this.p2.uSrcTexel, 1.0 / srcW, 1.0 / srcH);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
 
-    // --- PASS 3: 2K High-Res Anime4K Line Reconstruction + Dual-Radius CAS -> Screen ---
-    // Flip Y on final output to match HTMLVideoElement top-down orientation
+    // Pass 3: Edge-gated CAS output (flips Y for HTMLVideoElement orientation)
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, outW, outH);
     gl.useProgram(this.pass3Program);

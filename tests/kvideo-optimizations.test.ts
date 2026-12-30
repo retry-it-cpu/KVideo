@@ -192,19 +192,17 @@ test('filterM3u8Ad preserves legitimate obfuscated discontinuity streams (dytt l
 });
 
 test('WebGL video enhancer sizing and modes validate cleanly', () => {
-  assert.equal(VIDEO_ENHANCE_OPTIONS.length, 5);
+  assert.equal(VIDEO_ENHANCE_OPTIONS.length, 4);
   assert.equal(normalizeVideoEnhanceMode('anime'), 'anime');
-  assert.equal(normalizeVideoEnhanceMode('anime_strong'), 'anime_strong');
   assert.equal(normalizeVideoEnhanceMode('cinema'), 'cinema');
   assert.equal(normalizeVideoEnhanceMode('vivid'), 'vivid');
+  assert.equal(normalizeVideoEnhanceMode('anime_strong'), 'off');
   assert.equal(normalizeVideoEnhanceMode('invalid'), 'off');
   assert.equal(modeToShaderUniform('off'), 0);
   assert.equal(modeToShaderUniform('cinema'), 1);
   assert.equal(modeToShaderUniform('anime'), 2);
-  assert.equal(modeToShaderUniform('anime_strong'), 3);
-  assert.equal(modeToShaderUniform('vivid'), 4);
-  assert.equal(getVideoEnhanceBadge('anime'), 'AI 动画2K');
-  assert.equal(getVideoEnhanceBadge('anime_strong'), 'AI 极致2K+');
+  assert.equal(modeToShaderUniform('vivid'), 3);
+  assert.equal(getVideoEnhanceBadge('anime'), '2D线稿锐化');
 
   // 720p video on 2K (2560x1440) display upscales natively to 2560x1440
   const upscaled2k = computeEnhancerCanvasSize(1280, 720, 2560, 1440, 1);
