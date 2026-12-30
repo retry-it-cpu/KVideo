@@ -357,18 +357,20 @@ export function DesktopVideoPlayer({
     isSkipModeActive: data.showSkipForwardIndicator || data.showSkipBackwardIndicator,
   });
 
+  const isCleanVideoPassThrough = data.isFullscreen || (data.isPlaying && !data.showControls && !isEnhancerActive);
+
   return (
     <div
       ref={containerRef}
       className={`kvideo-container relative aspect-video bg-black group ${data.fullscreenMode === 'window' ? 'is-web-fullscreen' : ''
-        } ${shouldForceLandscape ? 'force-landscape' : ''} ${isTopAlignedWebFullscreen ? 'top-align-stage' : ''} overflow-hidden rounded-none sm:rounded-[var(--radius-2xl)]`}
+        } ${shouldForceLandscape ? 'force-landscape' : ''} ${isTopAlignedWebFullscreen ? 'top-align-stage' : ''} ${data.isFullscreen ? 'overflow-visible rounded-none' : 'overflow-hidden rounded-none sm:rounded-[var(--radius-2xl)]'}`}
       style={containerStyle}
       onMouseMove={() => { handleMouseMove(); }}
       onMouseLeave={() => isPlaying && setShowControls(false)}
     >
       <div className={stageClassName}>
-        {/* Clipping Wrapper for video and overlays - Restores the 'Liquid Glass' rounded look */}
-        <div className={`absolute inset-0 overflow-hidden pointer-events-none ${data.fullscreenMode === 'window' ? 'rounded-none' : 'rounded-none sm:rounded-[var(--radius-2xl)]'
+        {/* Clipping Wrapper: disable rounded clip mask in fullscreen & clean playback so Chromium promotes <video> to DirectComposition hardware overlay (required for NVIDIA RTX VSR) */}
+        <div className={`absolute inset-0 pointer-events-none ${isCleanVideoPassThrough ? 'overflow-visible rounded-none' : 'overflow-hidden rounded-none sm:rounded-[var(--radius-2xl)]'
           }`}>
           <div className="absolute inset-0 pointer-events-auto">
           {/* Video Element */}
@@ -412,9 +414,9 @@ export function DesktopVideoPlayer({
             />
           )}
 
-          {/* Video Resolution & AI Enhancement Badge - follows controls bar visibility */}
-          {(videoResolution || (isEnhancerActive && enhanceBadge)) && (
-            <div className={`absolute top-3 left-3 z-20 pointer-events-none flex items-center gap-1.5 transition-opacity duration-300 ${data.showControls ? 'opacity-85' : 'opacity-0'}`}>
+          {/* Video Resolution & AI Enhancement Badge - completely unmounted when controls hide so DirectComposition overlay stays active */}
+          {data.showControls && (videoResolution || (isEnhancerActive && enhanceBadge)) && (
+            <div className="absolute top-3 left-3 z-20 pointer-events-none flex items-center gap-1.5 opacity-85 transition-opacity duration-300">
               {videoResolution && (
                 <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold text-white ${videoResolution.color}`}>
                   {videoResolution.label}

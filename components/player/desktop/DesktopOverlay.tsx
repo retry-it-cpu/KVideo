@@ -95,8 +95,11 @@ export function DesktopOverlay({
 
     return (
         <>
-            {/* More Menu (Top Left) - Moved slightly down and lower z-index to stay below navbar */}
-            <div className={`absolute top-8 left-6 z-40 transition-opacity duration-300 ${showControls ? 'opacity-100' : 'opacity-0'}`} style={{ pointerEvents: showControls ? 'auto' : 'none' }}>
+            {/* More Menu (Top Left) - Fully hidden when controls hide so backdrop-filter never blocks DirectComposition / NVIDIA RTX VSR */}
+            <div
+                className={`absolute top-8 left-6 z-40 transition-opacity duration-300 ${showControls || showMoreMenu ? 'opacity-100' : 'hidden'}`}
+                style={{ pointerEvents: showControls || showMoreMenu ? 'auto' : 'none' }}
+            >
                 <DesktopMoreMenu
                     showMoreMenu={showMoreMenu}
                     isPremium={isPremium}
@@ -115,9 +118,9 @@ export function DesktopOverlay({
                 />
             </div>
 
-            {isFullscreen && fullscreenClock && (
+            {isFullscreen && fullscreenClock && showFullscreenClock && (
                 <div
-                    className={`absolute top-8 left-1/2 -translate-x-1/2 z-40 transition-opacity duration-300 ${showFullscreenClock ? 'opacity-100' : 'opacity-0'}`}
+                    className="absolute top-8 left-1/2 -translate-x-1/2 z-40 transition-opacity duration-300 opacity-100"
                     style={{ pointerEvents: 'none' }}
                 >
                     <div className="min-w-[88px] px-4 py-2 rounded-full bg-black/45 backdrop-blur-md border border-white/15 text-center shadow-[0_10px_30px_rgba(0,0,0,0.3)]">
@@ -131,8 +134,11 @@ export function DesktopOverlay({
                 </div>
             )}
 
-            {/* Speed Menu (Top Right) - Moved slightly down and lower z-index */}
-            <div className={`absolute top-8 right-6 z-40 transition-opacity duration-300 ${showControls ? 'opacity-100' : 'opacity-0'}`} style={{ pointerEvents: showControls ? 'auto' : 'none' }}>
+            {/* Speed Menu (Top Right) - Fully hidden when controls hide so backdrop-filter never blocks DirectComposition / NVIDIA RTX VSR */}
+            <div
+                className={`absolute top-8 right-6 z-40 transition-opacity duration-300 ${showControls || showSpeedMenu ? 'opacity-100' : 'hidden'}`}
+                style={{ pointerEvents: showControls || showSpeedMenu ? 'auto' : 'none' }}
+            >
                 <DesktopSpeedMenu
                     showSpeedMenu={showSpeedMenu}
                     playbackRate={playbackRate}
@@ -180,41 +186,37 @@ export function DesktopOverlay({
                 </div>
             )}
 
-            {/* Previous Button (Method: Skip Backward) */}
-            <div
-                className={`absolute left-0 top-0 bottom-0 flex items-center justify-center p-4 md:p-8 transition-opacity duration-300 z-10 ${showNavButtons ? 'opacity-100' : 'opacity-0'
-                    }`}
-                style={{ pointerEvents: showNavButtons ? 'auto' : 'none' }}
-            >
-                <button
-                    onClick={(e) => {
-                        e.stopPropagation();
-                        onSkipBackward();
-                    }}
-                    className="group flex items-center justify-center w-10 h-10 md:w-16 md:h-16 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-sm transition-all duration-300 hover:scale-110 active:scale-95 cursor-pointer"
-                    aria-label={`后退 ${seekStepSeconds} 秒`}
-                >
-                    <Icons.SkipBack className="w-5 h-5 md:w-8 md:h-8 text-white/80 group-hover:text-white" />
-                </button>
-            </div>
+            {/* Previous Button (Method: Skip Backward) - Unmounted when hidden so backdrop-blur never blocks hardware video overlay */}
+            {showNavButtons && (
+                <div className="absolute left-0 top-0 bottom-0 flex items-center justify-center p-4 md:p-8 transition-opacity duration-300 z-10 opacity-100">
+                    <button
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            onSkipBackward();
+                        }}
+                        className="group flex items-center justify-center w-10 h-10 md:w-16 md:h-16 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-sm transition-all duration-300 hover:scale-110 active:scale-95 cursor-pointer"
+                        aria-label={`后退 ${seekStepSeconds} 秒`}
+                    >
+                        <Icons.SkipBack className="w-5 h-5 md:w-8 md:h-8 text-white/80 group-hover:text-white" />
+                    </button>
+                </div>
+            )}
 
-            {/* Next Button (Method: Skip Forward) - Refined to use FastForward icon */}
-            <div
-                className={`absolute right-0 top-0 bottom-0 flex items-center justify-center p-4 md:p-8 transition-opacity duration-300 z-10 ${showNavButtons ? 'opacity-100' : 'opacity-0'
-                    }`}
-                style={{ pointerEvents: showNavButtons ? 'auto' : 'none' }}
-            >
-                <button
-                    onClick={(e) => {
-                        e.stopPropagation();
-                        onSkipForward();
-                    }}
-                    className="group flex items-center justify-center w-10 h-10 md:w-16 md:h-16 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-sm transition-all duration-300 hover:scale-110 active:scale-95 cursor-pointer"
-                    aria-label={`前进 ${seekStepSeconds} 秒`}
-                >
-                    <Icons.FastForward className="w-5 h-5 md:w-8 md:h-8 text-white/80 group-hover:text-white" />
-                </button>
-            </div>
+            {/* Next Button (Method: Skip Forward) - Unmounted when hidden so backdrop-blur never blocks hardware video overlay */}
+            {showNavButtons && (
+                <div className="absolute right-0 top-0 bottom-0 flex items-center justify-center p-4 md:p-8 transition-opacity duration-300 z-10 opacity-100">
+                    <button
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            onSkipForward();
+                        }}
+                        className="group flex items-center justify-center w-10 h-10 md:w-16 md:h-16 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-sm transition-all duration-300 hover:scale-110 active:scale-95 cursor-pointer"
+                        aria-label={`前进 ${seekStepSeconds} 秒`}
+                    >
+                        <Icons.FastForward className="w-5 h-5 md:w-8 md:h-8 text-white/80 group-hover:text-white" />
+                    </button>
+                </div>
+            )}
 
             {/* Center Play Button (when paused) */}
             {!isPlaying && !isLoading && (
