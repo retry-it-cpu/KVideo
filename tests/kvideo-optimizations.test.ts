@@ -192,22 +192,29 @@ test('filterM3u8Ad preserves legitimate obfuscated discontinuity streams (dytt l
 });
 
 test('WebGL video enhancer sizing and modes validate cleanly', () => {
-  assert.equal(VIDEO_ENHANCE_OPTIONS.length, 4);
+  assert.equal(VIDEO_ENHANCE_OPTIONS.length, 5);
   assert.equal(normalizeVideoEnhanceMode('anime'), 'anime');
+  assert.equal(normalizeVideoEnhanceMode('anime_strong'), 'anime_strong');
   assert.equal(normalizeVideoEnhanceMode('cinema'), 'cinema');
   assert.equal(normalizeVideoEnhanceMode('vivid'), 'vivid');
   assert.equal(normalizeVideoEnhanceMode('invalid'), 'off');
   assert.equal(modeToShaderUniform('off'), 0);
   assert.equal(modeToShaderUniform('cinema'), 1);
   assert.equal(modeToShaderUniform('anime'), 2);
-  assert.equal(modeToShaderUniform('vivid'), 3);
-  assert.equal(getVideoEnhanceBadge('anime'), 'AI 动画超清');
+  assert.equal(modeToShaderUniform('anime_strong'), 3);
+  assert.equal(modeToShaderUniform('vivid'), 4);
+  assert.equal(getVideoEnhanceBadge('anime'), 'AI 动画2K');
+  assert.equal(getVideoEnhanceBadge('anime_strong'), 'AI 极致2K+');
 
-  // 720p video on 1080p display upscales cleanly preserving 16:9
-  const upscaled = computeEnhancerCanvasSize(1280, 720, 1920, 1080, 1);
-  assert.deepEqual(upscaled, { width: 1920, height: 1080 });
+  // 720p video on 2K (2560x1440) display upscales natively to 2560x1440
+  const upscaled2k = computeEnhancerCanvasSize(1280, 720, 2560, 1440, 1);
+  assert.deepEqual(upscaled2k, { width: 2560, height: 1440 });
 
-  // Caps at 2x source or 4K ceiling
-  const capped = computeEnhancerCanvasSize(1280, 720, 3840, 2160, 2);
-  assert.deepEqual(capped, { width: 2560, height: 1440 });
+  // 608p video (1080x608) on 2K display also upscales to full 2K without CSS stretch
+  const from608p = computeEnhancerCanvasSize(1080, 608, 2560, 1440, 1);
+  assert.ok(from608p.width >= 2550 && from608p.height >= 1435);
+
+  // Caps safely at 4K ceiling
+  const capped = computeEnhancerCanvasSize(1920, 1080, 5120, 2880, 2);
+  assert.deepEqual(capped, { width: 3840, height: 2160 });
 });

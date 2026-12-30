@@ -23,10 +23,10 @@ export type SortOption =
 export type SearchDisplayMode = 'normal' | 'grouped';
 export type AdFilterMode = 'off' | 'keyword' | 'heuristic' | 'aggressive';
 export type ProxyMode = 'retry' | 'none' | 'always';
-export type VideoEnhanceMode = 'off' | 'cinema' | 'anime' | 'vivid';
+export type VideoEnhanceMode = 'off' | 'cinema' | 'anime' | 'anime_strong' | 'vivid';
 
 export function normalizeVideoEnhanceMode(value: unknown): VideoEnhanceMode {
-  if (value === 'cinema' || value === 'anime' || value === 'vivid') {
+  if (value === 'cinema' || value === 'anime' || value === 'anime_strong' || value === 'vivid') {
     return value;
   }
   return 'off';

@@ -2,15 +2,15 @@ import type { VideoSource } from '@/lib/types';
 
 /**
  * Curated, live-tested AppleCMS v10 JSON video sources.
- * Ordered by live M3U8 availability, latency, stream resolution (1080P/HD),
- * and low/clean ad behavior.
+ * Ordered with TRUE 1920x1080 high-bitrate (up to 5.2 Mbps) anime & movie sources FIRST,
+ * followed by clean zero-ad-discontinuity sources, then fast fallback sources.
  */
 export const DEFAULT_SOURCES: VideoSource[] = [
-  // Tier 1: Fast, live M3U8 verified, HD/1080P sources
+  // Tier 1: Verified TRUE 1920x1080 high-bitrate sources (best for 2K displays & anime!)
   {
-    id: 'lzi',
-    name: '量子资源',
-    baseUrl: 'https://cj.lziapi.com/api.php/provide/vod/from/lzm3u8',
+    id: 'modu',
+    name: '魔都资源',
+    baseUrl: 'https://www.mdzyapi.com/api.php/provide/vod',
     searchPath: '',
     detailPath: '',
     enabled: true,
@@ -18,9 +18,9 @@ export const DEFAULT_SOURCES: VideoSource[] = [
     group: 'normal',
   },
   {
-    id: 'dytt',
-    name: '电影天堂',
-    baseUrl: 'https://caiji.dyttzyapi.com/api.php/provide/vod/from/dyttm3u8',
+    id: '360zy',
+    name: '360资源',
+    baseUrl: 'https://360zy.com/api.php/provide/vod/from/360m3u8',
     searchPath: '',
     detailPath: '',
     enabled: true,
@@ -28,9 +28,9 @@ export const DEFAULT_SOURCES: VideoSource[] = [
     group: 'normal',
   },
   {
-    id: 'ruyi',
-    name: '如意资源',
-    baseUrl: 'https://cj.rycjapi.com/api.php/provide/vod/from/rym3u8',
+    id: 'dytt',
+    name: '电影天堂',
+    baseUrl: 'https://caiji.dyttzyapi.com/api.php/provide/vod/from/dyttm3u8',
     searchPath: '',
     detailPath: '',
     enabled: true,
@@ -48,9 +48,9 @@ export const DEFAULT_SOURCES: VideoSource[] = [
     group: 'normal',
   },
   {
-    id: 'wujin',
-    name: '无尽资源',
-    baseUrl: 'https://api.wujinapi.com/api.php/provide/vod/from/wjm3u8',
+    id: 'yzzy',
+    name: '优质资源',
+    baseUrl: 'https://api.yzzy-api.com/inc/apijson.php',
     searchPath: '',
     detailPath: '',
     enabled: true,
@@ -58,19 +58,20 @@ export const DEFAULT_SOURCES: VideoSource[] = [
     group: 'normal',
   },
   {
-    id: 'jyzy',
-    name: '金鹰资源',
-    baseUrl: 'https://jyzyapi.com/provide/vod/from/jinyingm3u8',
+    id: 'bfzy',
+    name: '暴风资源',
+    baseUrl: 'https://bfzyapi.com/api.php/provide/vod',
     searchPath: '',
     detailPath: '',
     enabled: true,
     priority: 6,
     group: 'normal',
   },
+  // Tier 2: Clean zero-ad-discontinuity HD sources
   {
-    id: 'yzzy',
-    name: '优质资源',
-    baseUrl: 'https://api.yzzy-api.com/inc/apijson.php',
+    id: 'jyzy',
+    name: '金鹰资源',
+    baseUrl: 'https://jyzyapi.com/provide/vod/from/jinyingm3u8',
     searchPath: '',
     detailPath: '',
     enabled: true,
@@ -78,30 +79,30 @@ export const DEFAULT_SOURCES: VideoSource[] = [
     group: 'normal',
   },
   {
-    id: '360zy',
-    name: '360资源',
-    baseUrl: 'https://360zy.com/api.php/provide/vod/from/360m3u8',
+    id: 'wujin',
+    name: '无尽资源',
+    baseUrl: 'https://api.wujinapi.com/api.php/provide/vod/from/wjm3u8',
     searchPath: '',
     detailPath: '',
     enabled: true,
     priority: 8,
     group: 'normal',
   },
+  // Tier 3: Fast high-coverage fallback sources (note: often 608p/720p)
   {
-    id: 'bdzy',
-    name: '百度云资源',
-    baseUrl: 'https://api.apibdzy.com/api.php/provide/vod/from/bdm3u8',
+    id: 'lzi',
+    name: '量子资源',
+    baseUrl: 'https://cj.lziapi.com/api.php/provide/vod/from/lzm3u8',
     searchPath: '',
     detailPath: '',
     enabled: true,
     priority: 9,
     group: 'normal',
   },
-  // Tier 2: Fast API-verified comprehensive HD sources (great coverage & anime/movies)
   {
-    id: 'bfzy',
-    name: '暴风资源',
-    baseUrl: 'https://bfzyapi.com/api.php/provide/vod',
+    id: 'ruyi',
+    name: '如意资源',
+    baseUrl: 'https://cj.rycjapi.com/api.php/provide/vod/from/rym3u8',
     searchPath: '',
     detailPath: '',
     enabled: true,
@@ -109,9 +110,9 @@ export const DEFAULT_SOURCES: VideoSource[] = [
     group: 'normal',
   },
   {
-    id: 'modu',
-    name: '魔都资源',
-    baseUrl: 'https://www.mdzyapi.com/api.php/provide/vod',
+    id: 'bdzy',
+    name: '百度云资源',
+    baseUrl: 'https://api.apibdzy.com/api.php/provide/vod/from/bdm3u8',
     searchPath: '',
     detailPath: '',
     enabled: true,

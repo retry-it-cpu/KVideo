@@ -95,6 +95,7 @@ export function DesktopVideoPlayer({
   const { refs, data, actions } = useDesktopPlayerState();
   const { fullscreenType: settingsFullscreenType, videoEnhanceMode } = usePlayerSettings(isPremium);
   const [isEnhancerActive, setIsEnhancerActive] = React.useState(false);
+  const [enhancerOutputSize, setEnhancerOutputSize] = React.useState<{ width: number; height: number } | null>(null);
   const enhanceBadge = getVideoEnhanceBadge(videoEnhanceMode);
   const isIOS = useIsIOS();
   const isMobile = useIsMobile();
@@ -398,6 +399,7 @@ export function DesktopVideoPlayer({
             videoRef={videoRef}
             mode={videoEnhanceMode}
             onActiveChange={setIsEnhancerActive}
+            onOutputSizeChange={setEnhancerOutputSize}
           />
 
           {/* Danmaku Canvas */}
@@ -422,6 +424,9 @@ export function DesktopVideoPlayer({
               {isEnhancerActive && enhanceBadge && (
                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold text-white bg-gradient-to-r from-violet-500 to-cyan-500 shadow-sm">
                   {enhanceBadge}
+                  {enhancerOutputSize && (
+                    <span className="font-normal opacity-90">→ {enhancerOutputSize.width}x{enhancerOutputSize.height}</span>
+                  )}
                 </span>
               )}
             </div>

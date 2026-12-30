@@ -16,30 +16,39 @@ interface VideoEnhancerCanvasProps {
   videoRef: React.RefObject<HTMLVideoElement | null>;
   mode: VideoEnhanceMode;
   onActiveChange?: (active: boolean) => void;
+  onOutputSizeChange?: (size: { width: number; height: number } | null) => void;
 }
 
 export function VideoEnhancerCanvas({
   videoRef,
   mode,
   onActiveChange,
+  onOutputSizeChange,
 }: VideoEnhancerCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const modeRef = useRef<VideoEnhanceMode>(mode);
+  const redrawRef = useRef<(() => void) | null>(null);
   const [failed, setFailed] = useState(false);
 
   modeRef.current = mode;
+  const isEnabled = mode !== 'off' && !failed;
 
   // Reset failure state if mode is turned off and back on
   useEffect(() => {
     if (mode === 'off') {
       setFailed(false);
       onActiveChange?.(false);
+      onOutputSizeChange?.(null);
+    } else {
+      // Instant redraw when switching between active modes (no WebGL context rebuild)
+      redrawRef.current?.();
     }
-  }, [mode, onActiveChange]);
+  }, [mode, onActiveChange, onOutputSizeChange]);
 
   useEffect(() => {
-    if (mode === 'off' || failed) {
+    if (!isEnabled) {
       onActiveChange?.(false);
+      onOutputSizeChange?.(null);
       return;
     }
 
@@ -84,6 +93,7 @@ export function VideoEnhancerCanvas({
         if (canvas.width !== target.width || canvas.height !== target.height) {
           canvas.width = target.width;
           canvas.height = target.height;
+          onOutputSizeChange?.({ width: target.width, height: target.height });
         }
       }
     };
@@ -152,6 +162,7 @@ export function VideoEnhancerCanvas({
       cancelScheduled();
       scheduleNext();
     };
+    redrawRef.current = handleRedraw;
 
     const handleContextLost = (event: Event) => {
       event.preventDefault();
@@ -208,9 +219,11 @@ export function VideoEnhancerCanvas({
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('resize', drawFrame);
       enhancer?.destroy();
+      redrawRef.current = null;
       setActive(false);
+      onOutputSizeChange?.(null);
     };
-  }, [videoRef, mode, failed, onActiveChange]);
+  }, [videoRef, isEnabled, onActiveChange, onOutputSizeChange]);
 
   if (mode === 'off' || failed) {
     return null;

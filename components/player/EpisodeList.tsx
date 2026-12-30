@@ -13,6 +13,7 @@ import type { VideoResolutionInfo } from './hooks/useVideoResolution';
 import type { ResolutionInfo } from '@/lib/hooks/useResolutionProbe';
 import { getCachedResolution } from '@/lib/player/resolution-cache';
 import { getSourceResolutionBadge, shouldExpandForCurrentSource } from '@/lib/player/source-list-utils';
+import { getQualityScore } from '@/lib/utils/quality';
 
 interface Episode {
   name?: string;
@@ -118,12 +119,43 @@ export function EpisodeList({
 
   const sortedSources = useMemo(() => {
     if (!sources) return [];
+    const getResolutionRank = (item: SourceInfo): number => {
+      const probeKey = `${item.source}:${item.id}`;
+      const isCurrent = item.source === currentSource;
+      const res = (isCurrent && currentResolution)
+        || sourceResolutions?.[probeKey]
+        || getCachedResolution(item.source, item.id);
+      if (res?.height && res.height > 0) return res.height;
+      const badge = getResBadge(item, isCurrent);
+      if (!badge) return 0;
+      const label = badge.label.toUpperCase();
+      if (label.includes('4K') || label.includes('2160')) return 2160;
+      if (label.includes('2K') || label.includes('1440')) return 1440;
+      if (label.includes('1080')) return 1080;
+      if (label.includes('720')) return 720;
+      if (label.includes('540') || label.includes('608')) return 540;
+      if (label.includes('480')) return 480;
+      return 0;
+    };
+
     return [...sources].sort((a, b) => {
+      const resA = getResolutionRank(a);
+      const resB = getResolutionRank(b);
+      if (resA !== resB) {
+        return resB - resA;
+      }
+
+      const qualA = getQualityScore({ source: a.source, vod_remarks: a.remarks, vod_name: a.sourceName || '' });
+      const qualB = getQualityScore({ source: b.source, vod_remarks: b.remarks, vod_name: b.sourceName || '' });
+      if (qualA !== qualB) {
+        return qualB - qualA;
+      }
+
       const latA = mergedLatencies[a.source] ?? a.latency ?? Infinity;
       const latB = mergedLatencies[b.source] ?? b.latency ?? Infinity;
       return latA - latB;
     });
-  }, [mergedLatencies, sources]);
+  }, [currentResolution, currentSource, getResBadge, mergedLatencies, sourceResolutions, sources]);
 
   const isSourceListOpen = !sourceSectionCollapsed && sourceExpanded;
   const forceExpandedForCurrentSource = !!currentSource && shouldExpandForCurrentSource(sortedSources, currentSource);
